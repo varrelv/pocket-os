@@ -73,7 +73,7 @@ object PocketWallpaper {
         val key = "$m|$src|${f.lastModified()}|${preset.name}|${alsoHome(ctx)}"
         if (!force && PocketPrefs.str(ctx, K_APPLIED, "") == key) return "Up to date."
         val bmp = EinkImages.wallpaper(ctx, src, preset) ?: return "Could not read the image."
-        try {
+        return try {
             FileOutputStream(previewFile(ctx)).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
             exportForSleepScreen(ctx, bmp)
             val wm = WallpaperManager.getInstance(ctx)
