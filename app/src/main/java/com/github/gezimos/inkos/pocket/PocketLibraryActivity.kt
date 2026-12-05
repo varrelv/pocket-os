@@ -291,7 +291,7 @@ private fun EmptyLibrary(hub: HubStatus, ink: Color, onAllowFiles: () -> Unit, o
         )
         if (!scanning && !hub.fileAccess) {
             Spacer(Modifier.height(20.dp))
-            PocketButton("Allow file access", ink, onAllowFiles)
+            PocketButton("Allow file access", ink, onClick = onAllowFiles)
             Spacer(Modifier.height(14.dp))
             Text(
                 "Or choose a folder",
