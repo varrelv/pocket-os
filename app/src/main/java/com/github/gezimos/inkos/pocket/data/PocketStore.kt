@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.google.gson.Gson
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,7 +51,8 @@ data class HubStatus(
     val booksState: SourceState = SourceState.NOT_CONNECTED,
     val bookCount: Int = 0,
     val lastScan: Long = 0,
-    val message: String? = null
+    val message: String? = null,
+    val fileAccess: Boolean = false
 )
 
 /**
@@ -65,7 +67,7 @@ object PocketStore {
     private const val INDEX_FILE = "pocket_library_index.json"
     private const val RECENT_LIMIT = 5
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> })
     private val mutex = Mutex()
     private val gson = Gson()
 
@@ -78,6 +80,7 @@ object PocketStore {
 
     private var loaded = false
     private var historyStamp = -1L
+    private var lastFileMode: Boolean? = null
     private var historyEntries: List<Pair<String, Long>> = emptyList()
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -121,23 +124,42 @@ object PocketStore {
         val app = ctx.applicationContext
         scope.launch {
             mutex.withLock {
-                if (!loaded) { loadIndex(app); loaded = true }
-                val booksTrees = bookTrees(app)
-                val needScan = rescanLibrary || (_library.value.isEmpty() && booksTrees.isNotEmpty())
-                if (needScan) scanLibrary(app, booksTrees)
-                readHistory(app)
-                val unknown = historyEntries.take(RECENT_LIMIT).any { (p, _) -> match(p) == null }
-                if (!needScan && unknown && booksTrees.isNotEmpty() && System.currentTimeMillis() - _status.value.lastScan > 60_000) {
-                    scanLibrary(app, booksTrees)
+                try {
+                    if (!loaded) { loadIndex(app); loaded = true }
+                    val files = PocketAccess.hasAllFiles(app)
+                    val modeChanged = lastFileMode != null && lastFileMode != files
+                    val firstFileRun = files && lastFileMode != true && _library.value.none { it.uri.startsWith("file:") }
+                    lastFileMode = files
+                    _status.value = _status.value.copy(fileAccess = files)
+                    val booksTrees = bookTrees(app)
+                    val hasSource = files || booksTrees.isNotEmpty()
+                    val needScan = rescanLibrary || modeChanged || firstFileRun || (_library.value.isEmpty() && hasSource)
+                    if (modeChanged) historyStamp = -1
+                    if (needScan) scanLibrary(app, files, booksTrees)
+                    readHistory(app, files)
+                    val unknown = historyEntries.take(RECENT_LIMIT).any { (p, _) -> match(p) == null }
+                    if (!needScan && unknown && hasSource && System.currentTimeMillis() - _status.value.lastScan > 60_000) {
+                        scanLibrary(app, files, booksTrees)
+                    }
+                    publishRecent()
+                } catch (t: Throwable) {
+                    // Never take Home down: report the problem in Sources instead.
+                    val st = _status.value
+                    _status.value = st.copy(
+                        message = "Could not read books: ${t.javaClass.simpleName} ${t.message ?: ""}".trim(),
+                        booksState = if (st.booksState == SourceState.SCANNING) SourceState.CONNECTED else st.booksState
+                    )
                 }
-                publishRecent()
             }
         }
     }
 
     // ---------- KOReader history ----------
 
-    private fun readHistory(ctx: Context) {
+    private fun readHistory(ctx: Context, files: Boolean) {
+        if (files) {
+            if (readHistoryFromFiles() || koreaderTree(ctx) == null) return
+        }
         val tree = koreaderTree(ctx)
         if (tree == null) {
             historyEntries = emptyList()
@@ -167,6 +189,40 @@ object PocketStore {
             historyFile = found.relPath, message = null)
     }
 
+    /** Finds KOReader's history.lua directly on storage. Returns false if not found (caller may try SAF). */
+    private fun readHistoryFromFiles(): Boolean {
+        val candidates = ArrayList<File>()
+        for (root in PocketAccess.roots()) {
+            candidates += File(root, "koreader/history.lua")
+            candidates += File(root, "koreader/settings/history.lua")
+        }
+        var found = candidates.firstOrNull { runCatching { it.isFile && it.canRead() }.getOrDefault(false) }
+        if (found == null) {
+            // Bounded search: any history.lua inside a folder whose path mentions koreader.
+            for (root in PocketAccess.roots()) {
+                val hit = FileScanner.walk(root, maxDepth = 4, maxFiles = 3) {
+                    it.name.equals("history.lua", true) && it.absolutePath.contains("koreader", true)
+                }.firstOrNull()
+                if (hit != null) { found = File(hit.docId); break }
+            }
+        }
+        val f = found ?: run {
+            _status.value = _status.value.copy(koreaderFolder = "Searched all storage", koreaderState = SourceState.NOT_FOUND,
+                historyFile = null, message = "KOReader history (history.lua) was not found.")
+            historyEntries = emptyList()
+            return false
+        }
+        val stamp = f.lastModified()
+        if (stamp != historyStamp || historyStamp <= 0) {
+            val text = try { if (f.length() <= 5L * 1024 * 1024) f.readText() else "" } catch (_: Throwable) { "" }
+            historyEntries = parseHistory(text)
+            historyStamp = stamp
+        }
+        _status.value = _status.value.copy(koreaderFolder = f.parentFile?.absolutePath ?: f.absolutePath,
+            koreaderState = SourceState.CONNECTED, historyFile = f.absolutePath, message = null)
+        return true
+    }
+
     /** history.lua: a list of { file = "/path/book.epub", time = <unix seconds> } entries. */
     fun parseHistory(text: String): List<Pair<String, Long>> {
         val root = (try { LuaTable.parse(text) } catch (_: LuaParseException) { null }) as? Map<*, *> ?: return emptyList()
@@ -180,15 +236,25 @@ object PocketStore {
 
     // ---------- Library ----------
 
-    private fun scanLibrary(ctx: Context, trees: List<Uri>) {
-        _status.value = _status.value.copy(booksState = SourceState.SCANNING, bookFolders = trees.map(SafScanner::displayName))
+    private fun scanLibrary(ctx: Context, files: Boolean, trees: List<Uri>) {
+        val roots = if (files) PocketAccess.roots() else emptyList()
+        val folderNames = roots.map { if (it.absolutePath.contains("emulated")) "Internal storage (all files)" else "${it.name} (all files)" } +
+            trees.map(SafScanner::displayName)
+        _status.value = _status.value.copy(booksState = SourceState.SCANNING, bookFolders = folderNames)
         val old = _library.value.associateBy { it.uri }
         val found = ArrayList<LibraryBook>()
-        var anyAccessible = false
+        var anyAccessible = roots.isNotEmpty()
+        val entries = ArrayList<DocEntry>()
+        for (r in roots) entries += FileScanner.walk(r, maxDepth = 7) { it.name.endsWith(".epub", true) }
         for (t in trees) {
             if (!SafScanner.hasPermission(ctx, t)) continue
             anyAccessible = true
-            for (e in SafScanner.walk(ctx, t, maxDepth = 6) { it.name.endsWith(".epub", true) }) {
+            entries += SafScanner.walk(ctx, t, maxDepth = 6) { it.name.endsWith(".epub", true) }
+        }
+        // Same book reachable twice (all-files + a picked folder): keep the first (direct file) copy.
+        val unique = entries.distinctBy { it.uri }.distinctBy { it.name.lowercase() + "|" + it.size }
+        run {
+            for (e in unique) {
                 val prev = old[e.uri]
                 if (prev != null && prev.size == e.size && prev.lastModified == e.lastModified) {
                     found += prev.copy(relPath = e.relPath, fileName = e.name)
@@ -208,7 +274,7 @@ object PocketStore {
         _library.value = found.sortedBy { it.displayTitle.lowercase() }
         _status.value = _status.value.copy(
             booksState = when {
-                trees.isEmpty() -> SourceState.NOT_CONNECTED
+                !files && trees.isEmpty() -> SourceState.NOT_CONNECTED
                 !anyAccessible -> SourceState.PERMISSION_REQUIRED
                 else -> SourceState.CONNECTED
             },

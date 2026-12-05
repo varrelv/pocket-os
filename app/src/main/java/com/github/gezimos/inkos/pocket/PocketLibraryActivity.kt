@@ -51,7 +51,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.gezimos.inkos.pocket.data.HubStatus
+import com.github.gezimos.inkos.pocket.data.PocketAccess
 import com.github.gezimos.inkos.pocket.data.PocketStore
+import com.github.gezimos.inkos.pocket.data.findActivity
 import com.github.gezimos.inkos.pocket.data.SafScanner
 import com.github.gezimos.inkos.pocket.data.SourceState
 import com.github.gezimos.inkos.style.InkOSTheme
@@ -109,6 +111,15 @@ private fun LibraryScreen(ink: Color, paper: Color, onClose: () -> Unit) {
         if (uri != null) PocketStore.setKoreaderFolder(ctx, uri)
     }
 
+    fun safe(launch: () -> Unit) {
+        try {
+            launch()
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(ctx, "This device has no folder picker. Use Allow file access instead.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    val allowFiles: () -> Unit = { ctx.findActivity()?.let { PocketAccess.request(it) } }
+
     BackHandler(enabled = showSources) { showSources = false }
 
     Column(
@@ -146,12 +157,13 @@ private fun LibraryScreen(ink: Color, paper: Color, onClose: () -> Unit) {
         when {
             showSources -> SourcesPanel(
                 hub, ink,
-                onAddBooks = { pickBooks.launch(null) },
+                onAllowFiles = allowFiles,
+                onAddBooks = { safe { pickBooks.launch(null) } },
                 onRemoveBooks = { PocketStore.removeBookFolder(ctx, it) },
-                onChooseKoreader = { pickKoreader.launch(null) },
+                onChooseKoreader = { safe { pickKoreader.launch(null) } },
                 onRescan = { PocketStore.refresh(ctx, rescanLibrary = true) }
             )
-            books.isEmpty() -> EmptyLibrary(hub, ink) { pickBooks.launch(null) }
+            books.isEmpty() -> EmptyLibrary(hub, ink, onAllowFiles = allowFiles) { safe { pickBooks.launch(null) } }
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 contentPadding = PaddingValues(12.dp),
@@ -192,7 +204,7 @@ private fun HeaderButton(label: String, ink: Color, onClick: () -> Unit) {
 }
 
 @Composable
-private fun EmptyLibrary(hub: HubStatus, ink: Color, onChoose: () -> Unit) {
+private fun EmptyLibrary(hub: HubStatus, ink: Color, onAllowFiles: () -> Unit, onChoose: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
@@ -207,14 +219,25 @@ private fun EmptyLibrary(hub: HubStatus, ink: Color, onChoose: () -> Unit) {
         Text(
             when {
                 scanning -> "Reading titles and covers. This happens once per book."
+                hub.fileAccess -> "No EPUB files were found on this device."
                 hub.bookFolders.isNotEmpty() -> "No EPUB files were found in your book folders."
-                else -> "Choose the folder where your EPUB books are stored. Pocket OS only reads it."
+                else -> "Allow file access and Pocket OS finds every EPUB on the device. It only reads them."
             },
             color = ink, fontSize = 16.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center
         )
-        if (!scanning) {
+        if (!scanning && !hub.fileAccess) {
             Spacer(Modifier.height(20.dp))
-            HeaderButton("Choose books folder", ink, onChoose)
+            HeaderButton("Allow file access", ink, onAllowFiles)
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Or choose a folder",
+                color = ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable(onClick = onChoose).padding(8.dp)
+            )
+        }
+        hub.message?.let {
+            Spacer(Modifier.height(16.dp))
+            Text(it, color = ink, fontSize = 13.sp, textAlign = TextAlign.Center)
         }
     }
 }
@@ -223,6 +246,7 @@ private fun EmptyLibrary(hub: HubStatus, ink: Color, onChoose: () -> Unit) {
 private fun SourcesPanel(
     hub: HubStatus,
     ink: Color,
+    onAllowFiles: () -> Unit,
     onAddBooks: () -> Unit,
     onRemoveBooks: (Uri) -> Unit,
     onChooseKoreader: () -> Unit,
@@ -233,6 +257,16 @@ private fun SourcesPanel(
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
     ) {
+        Section("File access", ink)
+        Text(
+            if (hub.fileAccess) "Allowed. Pocket OS finds KOReader's history and all EPUBs by itself."
+            else "Not allowed. Allow it so Pocket OS can find your books and reading history.",
+            color = ink, fontSize = 15.sp, modifier = Modifier.padding(bottom = 10.dp)
+        )
+        if (!hub.fileAccess) HeaderButton("Allow file access", ink, onAllowFiles)
+        hub.message?.let { Text(it, color = ink, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
+
+        Spacer(Modifier.height(28.dp))
         Section("KOReader", ink)
         Text(hub.koreaderFolder ?: "Not connected", color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Text(
@@ -265,7 +299,7 @@ private fun SourcesPanel(
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             HeaderButton("Add folder", ink, onAddBooks)
-            if (trees.isNotEmpty()) HeaderButton("Rescan", ink, onRescan)
+            if (trees.isNotEmpty() || hub.fileAccess) HeaderButton("Rescan", ink, onRescan)
         }
         Text(
             when (hub.booksState) {

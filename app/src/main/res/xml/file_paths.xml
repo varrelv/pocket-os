@@ -3,4 +3,11 @@
     <files-path
         name="crash_logs"
         path="crash_logs/" />
+    <!-- Pocket OS: share books with the reader (read-only grant) -->
+    <external-path
+        name="storage"
+        path="." />
+    <root-path
+        name="volumes"
+        path="/storage/" />
 </paths>

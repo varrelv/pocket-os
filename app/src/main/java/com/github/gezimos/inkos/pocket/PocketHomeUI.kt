@@ -1,8 +1,6 @@
 package com.github.gezimos.inkos.pocket
 
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,7 +57,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.style.TextOverflow
+import com.github.gezimos.inkos.pocket.data.PocketAccess
 import com.github.gezimos.inkos.pocket.data.PocketStore
+import com.github.gezimos.inkos.pocket.data.findActivity
 import com.github.gezimos.inkos.pocket.data.RecentBook
 import com.github.gezimos.inkos.pocket.data.SourceState
 import com.github.gezimos.inkos.ui.compose.HomeUiRenderState
@@ -84,9 +84,6 @@ fun PocketHomeUI(
     var pickFor by remember { mutableStateOf<PocketDock.Slot?>(null) }
     val recent by PocketStore.recent.collectAsState()
     val hub by PocketStore.status.collectAsState()
-    val pickKoreader = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) PocketStore.setKoreaderFolder(ctx, uri)
-    }
     LaunchedEffect(Unit) { PocketStore.refresh(ctx) }
 
     fun launch(slot: PocketDock.Slot) {
@@ -137,17 +134,14 @@ fun PocketHomeUI(
                     ink, "No recent books yet.", "Open a book in your reader and it will appear here.",
                     action = "Open reader", onAction = { launch(PocketDock.Slot.READER) }
                 )
-                hub.koreaderState == SourceState.NOT_FOUND -> EmptyFrame(
-                    ink, "Reading history not found.", "Choose the koreader folder itself (it holds history.lua).",
-                    action = "Choose KOReader folder", onAction = { pickKoreader.launch(null) }
-                )
-                hub.koreaderState == SourceState.PERMISSION_REQUIRED -> EmptyFrame(
-                    ink, "Access to KOReader was lost.", "Choose the koreader folder again to show recent books.",
-                    action = "Choose KOReader folder", onAction = { pickKoreader.launch(null) }
+                !hub.fileAccess -> EmptyFrame(
+                    ink, "Show your recent books here.",
+                    "Allow Pocket OS to read files. It finds KOReader's history and your books by itself, and never changes them.",
+                    action = "Allow file access", onAction = { ctx.findActivity()?.let { PocketAccess.request(it) } }
                 )
                 else -> EmptyFrame(
-                    ink, "Show your recent books here.", "Pocket OS reads KOReader's history. Choose the koreader folder once.",
-                    action = "Choose KOReader folder", onAction = { pickKoreader.launch(null) }
+                    ink, "Reading history not found.", "Open a book in KOReader once, then come back to Home.",
+                    action = "Open reader", onAction = { launch(PocketDock.Slot.READER) }
                 )
             }
         }

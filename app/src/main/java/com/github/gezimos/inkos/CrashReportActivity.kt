@@ -19,6 +19,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.remember
 import com.github.gezimos.common.CrashHandler
 import com.github.gezimos.inkos.style.SettingsTheme
 import com.github.gezimos.inkos.style.Theme
@@ -58,6 +60,17 @@ class CrashReportActivity : AppCompatActivity() {
                         textAlign = TextAlign.Start,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
                     )
+                    // Pocket OS: show the error itself, so it can be photographed from an E-Ink screen.
+                    val excerpt = remember { crashExcerpt() }
+                    if (excerpt.isNotBlank()) {
+                        Text(
+                            text = excerpt,
+                            color = Theme.colors.text,
+                            fontSize = 11.sp,
+                            lineHeight = 13.sp,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         TextButton(onClick = { restartApp(); crashSheet?.dismiss() }) {
                             Text(getString(R.string.acra_dont_send), color = Theme.colors.text)
@@ -70,6 +83,17 @@ class CrashReportActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun crashExcerpt(): String = try {
+        val f = java.io.File(java.io.File(filesDir, "crash_logs"), "$packageName-crash-report.txt")
+        val lines = f.readLines()
+        val i = lines.indexOfFirst { it.contains("Crash Stack Trace") }
+        val trace = if (i >= 0) lines.drop(i + 1) else lines
+        val cause = trace.lastOrNull { it.startsWith("Caused by") }
+        (trace.filter { it.isNotBlank() }.take(9) + listOfNotNull(cause)).joinToString("\n") { it.trim().take(160) }
+    } catch (_: Exception) {
+        ""
     }
 
     override fun onDestroy() {

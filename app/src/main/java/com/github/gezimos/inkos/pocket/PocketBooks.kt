@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
 import com.github.gezimos.inkos.pocket.data.RecentBook
 import com.github.gezimos.inkos.pocket.data.LibraryBook
 
@@ -16,7 +18,15 @@ import com.github.gezimos.inkos.pocket.data.LibraryBook
 object PocketBooks {
     private const val EPUB = "application/epub+zip"
 
-    fun open(ctx: Context, book: LibraryBook) = openUri(ctx, Uri.parse(book.uri), book.displayTitle)
+    fun open(ctx: Context, book: LibraryBook) {
+        val uri = try {
+            val u = Uri.parse(book.uri)
+            if (u.scheme == "file") FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", File(u.path!!)) else u
+        } catch (_: Exception) {
+            null
+        }
+        if (uri == null) fallback(ctx, book.displayTitle, notInLibrary = false) else openUri(ctx, uri, book.displayTitle)
+    }
 
     fun open(ctx: Context, recent: RecentBook) {
         val b = recent.book
