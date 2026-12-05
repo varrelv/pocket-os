@@ -127,9 +127,11 @@ fun PocketHomeUI(
                 .fillMaxWidth()
                 .height(30.dp)
                 .padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Compact growth indicator: the reading world's stage, in the selected theme. Tap: Today's Growth.
+            HomeGrowthIndicator(ink, paper)
             if (cfg.showBattery) BatteryIndicator(state.batteryText, state.isCharging, ink, paper)
         }
 
@@ -317,5 +319,29 @@ private fun EmptyFrame(ink: Color, title: String, body: String, action: String, 
                 modifier = Modifier.border(2.dp, ink, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp, vertical = 8.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun HomeGrowthIndicator(ink: Color, paper: Color) {
+    val ctx = LocalContext.current
+    val cfg = rememberPocketConfig()
+    val theme = remember(cfg) { com.github.gezimos.inkos.pocket.growth.GrowthTheme.selected(ctx) }
+    val snap by com.github.gezimos.inkos.pocket.growth.GrowthCache.snapshot.collectAsState()
+    val recent by PocketStore.recent.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(recent) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try { com.github.gezimos.inkos.pocket.growth.GrowthCache.reading(ctx) } catch (_: Throwable) {}
+        }
+    }
+    val stage = snap.reading?.stage ?: com.github.gezimos.inkos.pocket.growth.GrowthCache.lastReadingStage(ctx)
+    if (stage < 0) { Spacer(Modifier.size(1.dp)); return }
+    Row(
+        Modifier.clickable { com.github.gezimos.inkos.pocket.insights.PocketInsightsActivity.start(ctx) }.padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        com.github.gezimos.inkos.pocket.growth.GrowthGlyph(theme, (stage / 2 + 1).coerceIn(1, 3), ink, paper, Modifier.size(20.dp))
+        Text(com.github.gezimos.inkos.pocket.growth.GrowthNames.stage(theme, stage), color = ink,
+            fontSize = LocalPocketType.current.caption, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
     }
 }

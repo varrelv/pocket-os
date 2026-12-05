@@ -55,13 +55,16 @@ object GrowthNames {
 
 @Composable
 fun GrowthScene(theme: GrowthTheme, kind: GrowthKind, stage: Int, unlocked: Int, ink: Color, paper: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val p = Pen(ink, paper, min(size.width, size.height) / 160f)
-        when (theme) {
-            GrowthTheme.FOREST -> forest(p, kind, stage.coerceIn(0, 5), unlocked)
-            GrowthTheme.AQUARIUM -> aquarium(p, kind, stage.coerceIn(0, 5), unlocked)
-            GrowthTheme.COSMIC -> cosmic(p, kind, stage.coerceIn(0, 5), unlocked)
-        }
+    Canvas(modifier) { drawGrowthScene(theme, kind, stage, unlocked, ink, paper) }
+}
+
+/** The scene as a plain DrawScope call, so the same art can be rendered off-screen (Pocket Hub API PNGs). */
+fun DrawScope.drawGrowthScene(theme: GrowthTheme, kind: GrowthKind, stage: Int, unlocked: Int, ink: Color, paper: Color) {
+    val p = Pen(ink, paper, min(size.width, size.height) / 160f)
+    when (theme) {
+        GrowthTheme.FOREST -> forest(p, kind, stage.coerceIn(0, 5), unlocked)
+        GrowthTheme.AQUARIUM -> aquarium(p, kind, stage.coerceIn(0, 5), unlocked)
+        GrowthTheme.COSMIC -> cosmic(p, kind, stage.coerceIn(0, 5), unlocked)
     }
 }
 
@@ -213,13 +216,17 @@ private fun DrawScope.forest(p: Pen, kind: GrowthKind, stage: Int, unlocked: Int
     val cx = w * 0.5f
     when (stage) {
         0 -> {
-            drawArc(p.ink, 180f, 180f, false, Offset(cx - h * 0.09f, ground - h * 0.04f), Size(h * 0.18f, h * 0.08f), style = Stroke(p.thin))
-            drawOval(p.ink, Offset(cx - h * 0.025f, ground - h * 0.055f), Size(h * 0.05f, h * 0.035f))
+            // Seed: a soil mound, the seed, and its first shoot (clearly visible even in a small scene).
+            drawArc(p.tint, 180f, 180f, true, Offset(cx - h * 0.2f, ground - h * 0.09f), Size(h * 0.4f, h * 0.18f))
+            drawArc(p.ink, 180f, 180f, false, Offset(cx - h * 0.2f, ground - h * 0.09f), Size(h * 0.4f, h * 0.18f), style = Stroke(p.w))
+            drawOval(p.ink, Offset(cx - h * 0.05f, ground - h * 0.075f), Size(h * 0.1f, h * 0.065f))
+            drawLine(p.ink, Offset(cx, ground - h * 0.07f), Offset(cx, ground - h * 0.2f), p.w, StrokeCap.Round)
+            leaf(p, Offset(cx, ground - h * 0.19f), h * 0.09f, -35f, filled = true)
         }
         1 -> {
-            drawLine(p.ink, Offset(cx, ground), Offset(cx, ground - h * 0.14f), p.w, StrokeCap.Round)
-            leaf(p, Offset(cx, ground - h * 0.12f), h * 0.1f, -30f, filled = false)
-            leaf(p, Offset(cx, ground - h * 0.09f), h * 0.08f, 210f, filled = true)
+            drawLine(p.ink, Offset(cx, ground), Offset(cx, ground - h * 0.3f), p.w * 1.2f, StrokeCap.Round)
+            leaf(p, Offset(cx, ground - h * 0.27f), h * 0.16f, -30f, filled = false)
+            leaf(p, Offset(cx, ground - h * 0.2f), h * 0.14f, 210f, filled = true)
         }
         2 -> if (kind == GrowthKind.READING) blobTree(p, cx, ground, h * 0.36f) else pine(p, cx, ground, h * 0.38f, 2)
         3 -> if (kind == GrowthKind.READING) blobTree(p, cx, ground, h * 0.52f) else pine(p, cx, ground, h * 0.54f, 3)

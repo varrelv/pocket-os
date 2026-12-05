@@ -5,6 +5,12 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -78,53 +84,41 @@ class ProductivityHubActivity : PocketActivity() {
 @Composable
 private fun HubScreen(ink: Color, paper: Color, tick: Int, onClose: () -> Unit) {
     val ctx = LocalContext.current
-    val type = LocalPocketType.current
     val cRev by ChecklistRepo.rev.collectAsState()
-    val nRev by NotesRepo.rev.collectAsState()
-    val fRev by FocusSessions.rev.collectAsState()
     val focus by FocusTimer.state.collectAsState()
     val remaining = rememberFocusRemaining()
     val open = remember(cRev, tick) { ChecklistRepo.openCount(ctx) }
-    val notes = remember(nRev, tick) { NotesRepo.count(ctx) }
-    val today = remember(fRev, tick) {
-        val zone = ZoneId.systemDefault(); val d = LocalDate.now()
-        FocusSessions.all(ctx, FocusPhase.FOCUS.key).filter { it.completed && Instant.ofEpochMilli(it.started).atZone(zone).toLocalDate() == d }
-    }
 
     Column(Modifier.fillMaxSize().background(paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
         PocketTopBar("Productivity", ink, onClose)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PocketTokens.screenPad),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            HubCard(Icons.Outlined.CheckCircle, "Checklist", if (open == 0) "Nothing open" else "$open open task" + if (open == 1) "" else "s", ink) { ChecklistActivity.start(ctx) }
-            HubCard(Icons.Outlined.Description, "Notes", if (notes == 0) "No notes yet" else "$notes note" + if (notes == 1) "" else "s", ink) { NotesActivity.start(ctx) }
-            HubCard(Icons.Outlined.Timer, "Focus",
-                when {
-                    focus.running -> "${focus.phase.label}: ${minutesLabel(remaining)} min left"
-                    focus.paused -> "${focus.phase.label} paused"
-                    today.isEmpty() -> "No sessions today"
-                    else -> "${today.size} session" + (if (today.size == 1) "" else "s") + " today · ${today.sumOf { it.actualS } / 60} min"
-                }, ink) { FocusActivity.start(ctx) }
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PocketButton("Quick note", ink) { NotesActivity.start(ctx, quick = true) }
-                if (!focus.active) PocketButton("Start focus", ink) { FocusTimer.selectPhase(ctx, FocusPhase.FOCUS); FocusTimer.start(ctx); FocusActivity.start(ctx) }
+        // Exactly four shortcuts, in the Home shortcut style (outlined icon tile + label), 2 × 2.
+        Column(Modifier.fillMaxSize().padding(horizontal = PocketTokens.screenPad), verticalArrangement = Arrangement.Center) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Shortcut(Icons.Outlined.CheckCircle, "Checklist", if (open > 0) "$open open" else null, ink, paper) { ChecklistActivity.start(ctx) }
+                Shortcut(Icons.Outlined.Description, "Notes", null, ink, paper) { NotesActivity.start(ctx) }
             }
-            Text("Everything here stays on this device.", color = PocketTokens.secondary(ink), fontSize = type.caption, modifier = Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(36.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Shortcut(Icons.Outlined.Timer, "Focus",
+                    if (focus.running) "${minutesLabel(remaining)} min" else if (focus.paused) "Paused" else null, ink, paper) { FocusActivity.start(ctx) }
+                Shortcut(Icons.Outlined.BarChart, "Reading Stats", null, ink, paper) {
+                    com.github.gezimos.inkos.pocket.insights.PocketInsightsActivity.start(ctx)
+                }
+            }
+            Spacer(Modifier.height(56.dp))
         }
     }
 }
 
 @Composable
-private fun HubCard(icon: ImageVector, title: String, status: String, ink: Color, onClick: () -> Unit) {
+private fun Shortcut(icon: ImageVector, label: String, status: String?, ink: Color, paper: Color, onClick: () -> Unit) {
     val type = LocalPocketType.current
-    PocketCard(ink, Modifier.fillMaxWidth(), onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(30.dp))
-            Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                Text(title, color = ink, fontSize = type.heading, fontWeight = FontWeight.Bold)
-                Text(status, color = PocketTokens.secondary(ink), fontSize = type.label)
-            }
-            Text("›", color = ink, fontSize = type.title, fontWeight = FontWeight.Bold)
-        }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(120.dp).clickable(onClick = onClick).padding(6.dp)) {
+        Box(
+            Modifier.size(72.dp).border(PocketTokens.outline, ink, RoundedCornerShape(14.dp)).background(paper, RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, contentDescription = label, tint = ink, modifier = Modifier.size(34.dp)) }
+        Text(label, color = ink, fontSize = type.body, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp), maxLines = 1)
+        Text(status ?: " ", color = PocketTokens.secondary(ink), fontSize = type.caption)
     }
 }

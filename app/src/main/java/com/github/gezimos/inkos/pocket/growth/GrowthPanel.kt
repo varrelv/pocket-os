@@ -104,13 +104,6 @@ fun GrowthPanel(g: GrowthState, theme: GrowthTheme, ink: Color, paper: Color, mo
             if (got.size > 3) Text(if (showAll) "Show less" else "Show all ${got.size}", color = ink, fontSize = type.label, fontWeight = FontWeight.Bold,
                 modifier = Modifier.clickable { showAll = !showAll }.padding(vertical = 10.dp))
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            if (g.kind == GrowthKind.READING)
-                "Grows from reading time KOReader recorded, plus a little for each day you read ${GrowthRules.READING_DAY_MIN}+ minutes. Missed days never take growth away."
-            else "Grows only from completed focus sessions, plus a little for each day you focus. Missed days never take growth away.",
-            color = PocketTokens.secondary(ink), fontSize = type.caption, textAlign = TextAlign.Center
-        )
     }
 }
 
@@ -126,4 +119,34 @@ private fun Figure(value: String, label: String, ink: Color, modifier: Modifier)
 fun hm(minutes: Int): String = when {
     minutes < 60 -> "${minutes}m"
     else -> "${minutes / 60}h ${minutes % 60}m"
+}
+
+/** Compact growth identity: illustration, stage, progress bar and points to the next stage. */
+@Composable
+fun GrowthHeader(g: GrowthState, theme: GrowthTheme, ink: Color, paper: Color, sceneHeight: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    val type = LocalPocketType.current
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        GrowthScene(theme, g.kind, g.stage, g.unlocked, ink, paper, Modifier.fillMaxWidth().height(sceneHeight))
+        Text(GrowthNames.stage(theme, g.stage), color = ink, fontSize = type.heading, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 4.dp))
+        if (g.stage < GrowthRules.STAGE_POINTS.size - 1) {
+            PocketProgress(g.stageProgress, ink, Modifier.fillMaxWidth(0.62f).padding(top = 6.dp))
+            Text("${g.pointsToNext} growth points to ${GrowthNames.stage(theme, g.stage + 1).lowercase()}",
+                color = PocketTokens.secondary(ink), fontSize = type.caption, modifier = Modifier.padding(top = 3.dp))
+        } else Text("Fully grown", color = PocketTokens.secondary(ink), fontSize = type.caption)
+    }
+}
+
+/** Weekly growth bars (last 8 weeks). */
+@Composable
+fun WeeklyBars(g: GrowthState, ink: Color, modifier: Modifier = Modifier) {
+    val maxW = (g.weeklyPoints.maxOfOrNull { it.second } ?: 0).coerceAtLeast(1)
+    Row(modifier.height(36.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+        g.weeklyPoints.forEach { (_, pts) ->
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
+                if (pts > 0) Box(Modifier.fillMaxWidth().fillMaxHeight((pts.toFloat() / maxW).coerceAtLeast(0.08f)).background(ink, RoundedCornerShape(2.dp)))
+                else Box(Modifier.fillMaxWidth().height(1.dp).background(PocketTokens.divider(ink)))
+            }
+        }
+    }
 }

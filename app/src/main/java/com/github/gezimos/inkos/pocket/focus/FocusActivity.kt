@@ -52,7 +52,11 @@ import com.github.gezimos.inkos.pocket.ProvidePocketType
 import com.github.gezimos.inkos.pocket.TextInputDialog
 import com.github.gezimos.inkos.pocket.db.FocusSessions
 import com.github.gezimos.inkos.pocket.growth.GrowthData
-import com.github.gezimos.inkos.pocket.growth.GrowthPanel
+import com.github.gezimos.inkos.pocket.PocketProgress
+import com.github.gezimos.inkos.pocket.growth.GrowthCache
+import com.github.gezimos.inkos.pocket.growth.GrowthNames
+import com.github.gezimos.inkos.pocket.growth.GrowthRules
+import com.github.gezimos.inkos.pocket.growth.GrowthScene
 import com.github.gezimos.inkos.pocket.growth.GrowthTheme
 import com.github.gezimos.inkos.pocket.rememberPocketConfig
 import com.github.gezimos.inkos.style.InkOSTheme
@@ -65,8 +69,7 @@ import java.time.ZoneId
 import java.util.Date
 
 /**
- * Focus / Pomodoro. The timer is the screen; growth and history sit below it.
- * The display changes once a minute (E-Ink friendly), with the exact end time shown.
+ * Focus / Pomodoro on a single screen.
  */
 class FocusActivity : PocketActivity() {
     companion object {
@@ -112,80 +115,125 @@ fun minutesLabel(ms: Long): String = when {
     else -> "${(ms + 59_999) / 60_000}"
 }
 
+/** mm:ss, refreshed every second while running (paused/idle values are static). */
+@Composable
+private fun rememberFocusClock(): Long {
+    val ctx = LocalContext.current
+    val s by FocusTimer.state.collectAsState()
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(s) {
+        now = System.currentTimeMillis()
+        while (s.running) {
+            val rem = s.remaining()
+            if (rem <= 0) { FocusTimer.settle(ctx); break }
+            delay((rem % 1000L).let { if (it < 50) it + 1000L else it } + 5)
+            now = System.currentTimeMillis()
+        }
+    }
+    return s.remaining(now)
+}
+
+fun clockLabel(ms: Long): String {
+    val total = ((ms + 999) / 1000).coerceAtLeast(0)
+    return "%02d:%02d".format(total / 60, total % 60)
+}
+
+/**
+ * Single-screen Focus: growth scene, clock, phase label, progress and controls in one viewport.
+ * Landing, running, paused and completion are states of the same layout. History is a sub-view.
+ */
 @Composable
 private fun FocusScreen(ink: Color, paper: Color, tick: Int, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val type = LocalPocketType.current
     val s by FocusTimer.state.collectAsState()
-    val remaining = rememberFocusRemaining()
+    val remaining = rememberFocusClock()
     var editIntention by remember { mutableStateOf(false) }
-    var tab by remember { mutableIntStateOf(0) }
-    @Suppress("UNUSED_VARIABLE") val cfg = rememberPocketConfig() // recompose on duration changes
+    var history by remember { mutableStateOf(false) }
+    val cfg = rememberPocketConfig() // recompose on duration / theme changes
+    val sRev by FocusSessions.rev.collectAsState()
+    val theme = remember(cfg) { GrowthTheme.selected(ctx) }
+    val growth = remember(sRev, tick) { GrowthCache.focus(ctx) }
 
-    Column(Modifier.fillMaxSize().background(paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        PocketTopBar("Focus", ink, onClose)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PocketTokens.screenPad),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            // Phase selector (only while idle).
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                FocusPhase.entries.forEach { p ->
-                    val sel = s.phase == p
-                    Text(p.label, color = ink, fontSize = type.label, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                        textDecoration = if (sel) TextDecoration.Underline else null,
-                        modifier = Modifier.clickable(enabled = !s.active) { FocusTimer.selectPhase(ctx, p) }.padding(horizontal = 8.dp, vertical = 10.dp))
-                }
+    if (history) {
+        Column(Modifier.fillMaxSize().background(paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
+            PocketTopBar("Focus history", ink, { history = false })
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PocketTokens.screenPad)) {
+                FocusHistory(ink, sRev)
+                Spacer(Modifier.height(16.dp))
             }
-            // Timer.
-            val shownMs = if (s.active) remaining else FocusTimer.minutes(ctx, s.phase) * 60_000L
-            Box(Modifier.padding(top = 8.dp).fillMaxWidth(0.78f).border(if (s.phase == FocusPhase.FOCUS) 2.dp else PocketTokens.hairline, ink, RoundedCornerShape(16.dp))
-                .padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
+        }
+        return
+    }
+
+    val completed = !s.active && s.completedAt != 0L
+    Column(Modifier.fillMaxSize().background(paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        PocketTopBar("Focus", ink, onClose) {
+            Text("History", color = ink, fontSize = type.label, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable { history = true }.padding(horizontal = 10.dp, vertical = 12.dp))
+        }
+        Column(Modifier.fillMaxSize().padding(horizontal = PocketTokens.screenPad, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
+            // Growth: the focus world is always visible at the top.
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                GrowthScene(theme, growth.kind, growth.stage, growth.unlocked, ink, paper, Modifier.fillMaxWidth().height(132.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                    Text(GrowthNames.stage(theme, growth.stage), color = ink, fontSize = type.label, fontWeight = FontWeight.Bold)
+                    if (growth.stage < GrowthRules.STAGE_POINTS.size - 1) Text("  ·  ${growth.pointsToNext} pts to next",
+                        color = PocketTokens.secondary(ink), fontSize = type.caption)
+                }
+                if (growth.stage < GrowthRules.STAGE_POINTS.size - 1)
+                    PocketProgress(growth.stageProgress, ink, Modifier.fillMaxWidth(0.5f).padding(top = 4.dp))
+            }
+
+            if (completed) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(minutesLabel(shownMs), color = ink, fontSize = 88.sp, fontWeight = FontWeight.Bold, lineHeight = 88.sp)
-                    Text(if (s.phase == FocusPhase.FOCUS) "minutes of focus" else "minutes of rest", color = ink, fontSize = type.label, fontWeight = FontWeight.Medium)
+                    Text("Session complete", color = ink, fontSize = type.title, fontWeight = FontWeight.Bold)
+                    Text("${s.completedMin} min focused · ${growth.totalSessions} sessions total",
+                        color = PocketTokens.secondary(ink), fontSize = type.label, modifier = Modifier.padding(top = 4.dp))
+                    growth.nextMilestone?.let {
+                        Text("Next: ${it.title}", color = PocketTokens.secondary(ink), fontSize = type.caption, modifier = Modifier.padding(top = 2.dp))
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PocketButton("Start ${s.phase.label.lowercase()}", ink) { FocusTimer.start(ctx) }
+                    PocketButton("Done", ink) { FocusTimer.dismissCompletion(ctx) }
+                }
+            } else {
+                val planned = if (s.active) s.plannedMs else FocusTimer.minutes(ctx, s.phase) * 60_000L
+                val shown = if (s.active) remaining else planned
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(clockLabel(shown), color = ink, fontSize = 64.sp, fontWeight = FontWeight.Bold, lineHeight = 66.sp)
                     Text(
-                        when {
-                            s.running -> "Ends at " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(s.endAt))
-                            s.paused -> "Paused"
-                            else -> "Ready"
-                        },
-                        color = PocketTokens.secondary(ink), fontSize = type.caption, modifier = Modifier.padding(top = 4.dp)
+                        (if (s.phase == FocusPhase.FOCUS) "Focus session" else s.phase.label) + if (s.paused) " · paused" else "",
+                        color = ink, fontSize = type.label, fontWeight = FontWeight.Medium
+                    )
+                    PocketProgress(if (planned > 0) 1f - shown.toFloat() / planned else 0f, ink, Modifier.fillMaxWidth(0.78f).padding(top = 10.dp))
+                    if (s.phase == FocusPhase.FOCUS) Text(
+                        s.intention.ifBlank { if (s.active) "" else "+ Intention" },
+                        color = if (s.intention.isBlank()) ink.copy(alpha = 0.55f) else ink, fontSize = type.label,
+                        textAlign = TextAlign.Center, maxLines = 1,
+                        modifier = Modifier.fillMaxWidth().clickable(enabled = !s.active) { editIntention = true }.padding(top = 8.dp)
                     )
                 }
-            }
-            // Intention.
-            Text(
-                s.intention.ifBlank { if (s.phase == FocusPhase.FOCUS) "+ Add an intention" else "" },
-                color = if (s.intention.isBlank()) ink.copy(alpha = 0.55f) else ink, fontSize = type.body, fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(enabled = s.phase == FocusPhase.FOCUS) { editIntention = true }.padding(top = 12.dp)
-            )
-            // Controls.
-            Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                when {
-                    s.running -> { PocketButton("Pause", ink) { FocusTimer.pause(ctx) }; PocketButton("End", ink) { FocusTimer.end(ctx) } }
-                    s.paused -> { PocketButton("Resume", ink) { FocusTimer.resume(ctx) }; PocketButton("End", ink) { FocusTimer.end(ctx) } }
-                    else -> PocketButton("Start ${s.phase.label.lowercase()}", ink) { FocusTimer.start(ctx) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (!s.active) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                        FocusPhase.entries.forEach { p ->
+                            val sel = s.phase == p
+                            Text(p.label, color = ink, fontSize = type.caption, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                textDecoration = if (sel) TextDecoration.Underline else null,
+                                modifier = Modifier.clickable { FocusTimer.selectPhase(ctx, p) }.padding(horizontal = 8.dp, vertical = 8.dp))
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        when {
+                            s.running -> { PocketButton("Pause", ink) { FocusTimer.pause(ctx) }; PocketButton("Reset", ink) { FocusTimer.end(ctx) } }
+                            s.paused -> { PocketButton("Resume", ink) { FocusTimer.resume(ctx) }; PocketButton("Reset", ink) { FocusTimer.end(ctx) } }
+                            else -> PocketButton("Start", ink) { FocusTimer.start(ctx) }
+                        }
+                    }
                 }
             }
-            if (s.active && s.phase == FocusPhase.FOCUS) Text("Ending early keeps the time in history but doesn't grow your world.",
-                color = PocketTokens.secondary(ink), fontSize = type.caption, textAlign = TextAlign.Center)
-
-            Spacer(Modifier.height(14.dp))
-            PocketDivider(ink)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                listOf("Growth", "History").forEachIndexed { i, l ->
-                    Text(l, color = ink, fontSize = type.label, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium,
-                        textDecoration = if (tab == i) TextDecoration.Underline else null,
-                        modifier = Modifier.clickable { tab = i }.padding(horizontal = 16.dp, vertical = 12.dp))
-                }
-            }
-            val sRev by FocusSessions.rev.collectAsState()
-            if (tab == 0) {
-                val theme = remember(cfg) { GrowthTheme.selected(ctx) }
-                val growth = remember(sRev, tick) { GrowthData.focusState(ctx) }
-                GrowthPanel(growth, theme, ink, paper)
-            } else FocusHistory(ink, sRev)
-            Spacer(Modifier.height(24.dp))
         }
     }
     if (editIntention) TextInputDialog("Intention", s.intention, ink, paper, onDismiss = { editIntention = false }) {
@@ -211,7 +259,7 @@ private fun FocusHistory(ink: Color, rev: Int) {
         Stat("${weekDone.size}", "last 7 days", ink)
         Stat("${done.sumOf { it.actualS } / 3600}h", "all time", ink)
     }
-    if (sessions.isEmpty()) Text("No sessions yet. Completed sessions appear here.", color = PocketTokens.secondary(ink), fontSize = type.label, modifier = Modifier.padding(top = 12.dp))
+    if (sessions.isEmpty()) Text("No sessions yet.", color = PocketTokens.secondary(ink), fontSize = type.label, modifier = Modifier.padding(top = 12.dp))
     val f = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
     sessions.take(30).forEach { s ->
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {

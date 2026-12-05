@@ -31,7 +31,9 @@ data class FocusState(
     val plannedMs: Long = 0,
     val startedAt: Long = 0,
     val intention: String = "",
-    val focusInCycle: Int = 0     // completed focus sessions since the last long break
+    val focusInCycle: Int = 0,    // completed focus sessions since the last long break
+    val completedAt: Long = 0,    // end time of the focus session that just completed (completion screen), 0 = none
+    val completedMin: Int = 0
 ) {
     val active get() = running || paused
     fun remaining(now: Long = System.currentTimeMillis()) = when {
@@ -74,7 +76,8 @@ object FocusTimer {
                     phase = runCatching { FocusPhase.valueOf(o.optString("phase", "FOCUS")) }.getOrDefault(FocusPhase.FOCUS),
                     running = o.optBoolean("running"), paused = o.optBoolean("paused"),
                     endAt = o.optLong("endAt"), remainingMs = o.optLong("remainingMs"), plannedMs = o.optLong("plannedMs"),
-                    startedAt = o.optLong("startedAt"), intention = o.optString("intention", ""), focusInCycle = o.optInt("cycle")
+                    startedAt = o.optLong("startedAt"), intention = o.optString("intention", ""), focusInCycle = o.optInt("cycle"),
+                    completedAt = o.optLong("completedAt"), completedMin = o.optInt("completedMin")
                 )
             } catch (_: Exception) { FocusState() }
         }
@@ -87,6 +90,7 @@ object FocusTimer {
             put("phase", s.phase.name); put("running", s.running); put("paused", s.paused); put("endAt", s.endAt)
             put("remainingMs", s.remainingMs); put("plannedMs", s.plannedMs); put("startedAt", s.startedAt)
             put("intention", s.intention); put("cycle", s.focusInCycle)
+            put("completedAt", s.completedAt); put("completedMin", s.completedMin)
         }.toString())
     }
 
@@ -96,6 +100,12 @@ object FocusTimer {
         persist(ctx, s.copy(phase = p))
     }
 
+    /** Closes the completion summary. */
+    fun dismissCompletion(ctx: Context) {
+        val s = _state.value
+        if (s.completedAt != 0L) persist(ctx, s.copy(completedAt = 0))
+    }
+
     fun setIntention(ctx: Context, text: String) = persist(ctx, _state.value.copy(intention = text.take(80)))
 
     fun start(ctx: Context) {
@@ -103,7 +113,7 @@ object FocusTimer {
         if (s.active) return
         val ms = minutes(ctx, s.phase) * 60_000L
         val now = System.currentTimeMillis()
-        val n = s.copy(running = true, paused = false, endAt = now + ms, plannedMs = ms, startedAt = now, remainingMs = 0)
+        val n = s.copy(running = true, paused = false, endAt = now + ms, plannedMs = ms, startedAt = now, remainingMs = 0, completedAt = 0)
         persist(ctx, n); schedule(ctx, n.endAt)
     }
 
@@ -121,7 +131,7 @@ object FocusTimer {
         persist(ctx, n); schedule(ctx, n.endAt)
     }
 
-    /** Ends early: the time is kept in history as incomplete and earns no growth. */
+    /** Reset = end early: the time is kept in history as incomplete and earns no growth. */
     fun end(ctx: Context) {
         val s = _state.value
         if (!s.active) return
@@ -150,7 +160,9 @@ object FocusTimer {
             if (s.phase == FocusPhase.LONG_BREAK) cycle = 0
             next = FocusPhase.FOCUS
         }
-        persist(ctx, s.copy(phase = next, running = false, paused = false, endAt = 0, remainingMs = 0, focusInCycle = cycle))
+        val done = s.phase == FocusPhase.FOCUS
+        persist(ctx, s.copy(phase = next, running = false, paused = false, endAt = 0, remainingMs = 0, focusInCycle = cycle,
+            completedAt = if (done) s.endAt else 0, completedMin = if (done) planned / 60 else 0))
         return true
     }
 

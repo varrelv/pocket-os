@@ -59,6 +59,7 @@ object KoStats {
         return cands.firstOrNull { runCatching { it.isFile && it.canRead() }.getOrDefault(false) }
     }
 
+    @Synchronized
     fun load(ctx: Context): InsightsState {
         if (!PocketAccess.hasAllFiles(ctx)) return InsightsState.NoAccess("Allow file access so Pocket OS can read KOReader's reading statistics.")
         val src = findDatabase()

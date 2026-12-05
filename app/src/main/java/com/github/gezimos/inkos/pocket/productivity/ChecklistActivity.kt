@@ -121,8 +121,6 @@ private fun ListsView(ink: Color, paper: Color, onOpen: (Long) -> Unit, onBack: 
             PocketDivider(ink)
         }
         AddRow("New list", ink) { adding = true }
-        Text("Long-press a list to rename or delete it.", color = PocketTokens.secondary(ink), fontSize = type.caption,
-            modifier = Modifier.padding(top = 12.dp))
     }
     if (adding) TextInputDialog("New list", "", ink, paper, confirm = "Create", onDismiss = { adding = false }) {
         val id = ChecklistRepo.addList(ctx, it); adding = false; if (id > 0) onOpen(id)

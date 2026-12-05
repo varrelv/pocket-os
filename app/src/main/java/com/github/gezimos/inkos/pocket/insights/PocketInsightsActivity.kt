@@ -4,7 +4,11 @@ import com.github.gezimos.inkos.pocket.growth.DayActivity
 import com.github.gezimos.inkos.pocket.growth.GrowthData
 import com.github.gezimos.inkos.pocket.growth.GrowthGlyph
 import com.github.gezimos.inkos.pocket.growth.GrowthKind
-import com.github.gezimos.inkos.pocket.growth.GrowthPanel
+import com.github.gezimos.inkos.pocket.growth.GrowthHeader
+import com.github.gezimos.inkos.pocket.growth.WeeklyBars
+import com.github.gezimos.inkos.pocket.PocketProgress
+import com.github.gezimos.inkos.pocket.PocketDivider
+import com.github.gezimos.inkos.pocket.PocketTokens
 import com.github.gezimos.inkos.pocket.growth.GrowthRules
 import com.github.gezimos.inkos.pocket.growth.GrowthTheme
 
@@ -82,7 +86,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * Reading Insights: Today, Stats, Calendar, Books and Growth (Reading gamification), from KOReader's own
+ * Reading Insights: Today's Growth (today + reading gamification), Stats, Calendar, Books, from KOReader's own
  * Reading statistics. Unavailable numbers are shown as unavailable, never guessed.
  * Navigation: ‹ section name ›, or swipe. Swipe from the left edge / Back returns Home.
  */
@@ -138,7 +142,7 @@ class PocketInsightsActivity : com.github.gezimos.inkos.pocket.PocketActivity() 
     }
 }
 
-private val SECTIONS = listOf("Today", "Stats", "Calendar", "Books", "Growth")
+private val SECTIONS = listOf("Today's Growth", "Stats", "Calendar", "Books")
 
 @Composable
 private fun InsightsScreen(ink: Color, paper: Color, reloadKey: Int, keySteps: Int, keyDir: () -> Int) {
@@ -183,11 +187,10 @@ private fun InsightsScreen(ink: Color, paper: Color, reloadKey: Int, keySteps: I
                 is InsightsState.NotFound -> Message(ink, "Reading data unavailable", s.why, null)
                 is InsightsState.Error -> Message(ink, "Reading data unavailable", s.why, null)
                 is InsightsState.Ready -> when (section) {
-                    0 -> TodaySection(s.data, ink)
-                    1 -> StatsSection(s.data, ink)
+                    0 -> TodaysGrowthSection(s.data, ink, paper)
+                    1 -> StatsSection(s.data, ink, paper)
                     2 -> CalendarSection(s.data, ink, paper)
-                    3 -> BooksSection(s.data, ink, paper)
-                    else -> GrowthSection(s.data, ink, paper)
+                    else -> BooksSection(s.data, ink, paper)
                 }
             }
         }
@@ -213,37 +216,54 @@ private fun Metric(value: String, label: String, ink: Color, big: Boolean = fals
     }
 }
 
+/** Today's Growth: the reading world (theme, stage, progress) with today's reading and long-term growth. */
 @Composable
-private fun TodaySection(data: InsightsData, ink: Color) {
+private fun TodaysGrowthSection(data: InsightsData, ink: Color, paper: Color) {
+    val ctx = LocalContext.current
     val type = LocalPocketType.current
     val cfg = rememberPocketConfig()
+    val theme = remember(cfg) { GrowthTheme.selected(ctx) }
+    val g = remember(data) { GrowthData.readingState(data).also { com.github.gezimos.inkos.pocket.growth.GrowthCache.storeReading(ctx, it) } }
     val today = LocalDate.now()
     val d = data.days[today]
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")), color = ink, fontSize = type.body, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = 8.dp, bottom = 22.dp))
-        Metric(formatDuration(d?.seconds ?: 0), "reading time", ink, big = true)
-        Spacer(Modifier.height(26.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Metric("${d?.pages ?: 0}", "pages read", ink)
-            Metric("${d?.sessions ?: 0}", "sessions", ink)
-        }
+        GrowthHeader(g, theme, ink, paper, sceneHeight = 118.dp)
+        Spacer(Modifier.height(12.dp))
+        Text(formatDuration(d?.seconds ?: 0), color = ink, fontSize = type.display * 0.8f, fontWeight = FontWeight.Bold, lineHeight = type.display * 0.8f)
+        Text("reading time today", color = ink, fontSize = type.label, fontWeight = FontWeight.Medium)
+        Text("${d?.pages ?: 0} pages read  |  ${d?.sessions ?: 0} sessions", color = ink, fontSize = type.body, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 4.dp))
         if (cfg.goalMinutes > 0) {
             val done = ((d?.seconds ?: 0) / 60).toInt()
-            Spacer(Modifier.height(26.dp))
-            Text("Daily goal: $done of ${cfg.goalMinutes} min", color = ink, fontSize = type.body, fontWeight = FontWeight.SemiBold)
-            Box(Modifier.padding(top = 8.dp).fillMaxWidth(0.8f).height(12.dp).border(2.dp, ink)) {
-                Box(Modifier.fillMaxWidth((done.toFloat() / cfg.goalMinutes).coerceIn(0f, 1f)).height(12.dp).background(ink))
-            }
+            PocketProgress(done.toFloat() / cfg.goalMinutes, ink, Modifier.fillMaxWidth(0.62f).padding(top = 6.dp))
+            Text("$done of ${cfg.goalMinutes} min goal", color = PocketTokens.secondary(ink), fontSize = type.caption)
         }
-        Spacer(Modifier.height(28.dp))
-        Text("Sessions count reading with gaps under ${KoStats.SESSION_GAP_S / 60} minutes as one. Data: KOReader Reading statistics.",
-            color = ink, fontSize = type.caption, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(12.dp))
+        PocketDivider(ink)
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            MiniStat(com.github.gezimos.inkos.pocket.growth.hm(g.totalMinutes), "total", ink, Modifier.weight(1f))
+            MiniStat("${g.activeDays}", "active days", ink, Modifier.weight(1f))
+            MiniStat("${g.activeLast28}/28", "recent days", ink, Modifier.weight(1f))
+        }
+        WeeklyBars(g, ink, Modifier.fillMaxWidth(0.8f))
+        g.nextMilestone?.let { m ->
+            Text("Next: ${m.title}", color = ink, fontSize = type.label, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 10.dp))
+        }
     }
 }
 
 @Composable
-private fun StatsSection(data: InsightsData, ink: Color) {
+private fun MiniStat(value: String, label: String, ink: Color, modifier: Modifier) {
+    val type = LocalPocketType.current
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = ink, fontSize = type.heading, fontWeight = FontWeight.Bold)
+        Text(label, color = PocketTokens.secondary(ink), fontSize = type.caption)
+    }
+}
+
+@Composable
+private fun StatsSection(data: InsightsData, ink: Color, paper: Color) {
     val type = LocalPocketType.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Metric(formatDuration(data.totalSeconds), "total reading time", ink, big = true)
@@ -257,8 +277,8 @@ private fun StatsSection(data: InsightsData, ink: Color) {
             Metric("${data.currentStreak} d", "current streak", ink)
             Metric("${data.longestStreak} d", "longest streak", ink)
         }
-        Spacer(Modifier.height(28.dp))
-        Text("A streak counts consecutive days with recorded reading.", color = ink, fontSize = type.caption, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(20.dp))
+        MilestoneList(GrowthData.readingState(data), GrowthTheme.selected(LocalContext.current), ink)
     }
 }
 
@@ -398,12 +418,20 @@ private fun relative(unixSeconds: Long): String {
 }
 
 @Composable
-private fun GrowthSection(data: InsightsData, ink: Color, paper: Color) {
-    val ctx = LocalContext.current
-    val cfg = rememberPocketConfig()
-    val theme = remember(cfg) { GrowthTheme.selected(ctx) }
-    val g = remember(data) { GrowthData.readingState(data) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 16.dp)) {
-        GrowthPanel(g, theme, ink, paper)
+private fun MilestoneList(g: com.github.gezimos.inkos.pocket.growth.GrowthState, theme: GrowthTheme, ink: Color) {
+    val type = LocalPocketType.current
+    val got = g.milestones.filter { it.achievedOn != null }
+    Text("Milestones · ${got.size} of ${g.milestones.size}", color = ink, fontSize = type.label, fontWeight = FontWeight.Bold,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
+    val f = DateTimeFormatter.ofPattern("d MMM yyyy")
+    got.reversed().forEach { m ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(m.title, color = ink, fontSize = type.label, fontWeight = FontWeight.SemiBold)
+                Text("Added " + com.github.gezimos.inkos.pocket.growth.GrowthNames.reward(theme, g.milestones.indexOf(m)), color = PocketTokens.secondary(ink), fontSize = type.caption)
+            }
+            Text(m.achievedOn!!.format(f), color = PocketTokens.secondary(ink), fontSize = type.caption)
+        }
     }
+    g.nextMilestone?.let { Text("Next: ${it.title}", color = PocketTokens.secondary(ink), fontSize = type.label, modifier = Modifier.padding(top = 6.dp)) }
 }

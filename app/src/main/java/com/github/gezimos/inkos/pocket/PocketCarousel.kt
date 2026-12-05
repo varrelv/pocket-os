@@ -135,7 +135,8 @@ fun CoverflowCarousel(
                         onHorizontalDrag = { ch, dx -> total += dx; ch.consume() }
                     )
                 },
-            contentAlignment = Alignment.Center
+            // Covers sit on the bottom of the band so title and author read as part of the cover.
+            contentAlignment = Alignment.BottomCenter
         ) {
             val half = minOf((visible - 1) / 2, (n - 1) / 2).coerceAtLeast(0)
             // Size the centre cover so the outermost (turned, scaled) cover stays inside the side margins.
@@ -191,7 +192,7 @@ fun CoverflowCarousel(
                 book.title,
                 color = ink, fontSize = type.heading, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp)
+                modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 6.dp)
             )
         }
         val author = if (showAuthor) book.author?.takeIf { it.isNotBlank() } else null
@@ -200,7 +201,7 @@ fun CoverflowCarousel(
                 author,
                 color = ink, fontSize = type.label, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 0.dp)
             )
         }
     }
