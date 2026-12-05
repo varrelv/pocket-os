@@ -136,7 +136,9 @@ object PocketStore {
                     _status.value = _status.value.copy(fileAccess = files)
                     val booksTrees = bookTrees(app)
                     val hasSource = files || booksTrees.isNotEmpty()
-                    val needScan = rescanLibrary || modeChanged || firstFileRun || (_library.value.isEmpty() && hasSource)
+                    // Covers from before the E-Ink pipeline (grayscale .png) are re-extracted once as colour sources.
+                    val oldCovers = _library.value.any { it.coverFile != null && !it.coverFile.endsWith(".src.jpg") }
+                    val needScan = rescanLibrary || modeChanged || firstFileRun || oldCovers || (_library.value.isEmpty() && hasSource)
                     if (modeChanged) historyStamp = -1
                     if (needScan) scanLibrary(app, files, booksTrees)
                     readHistory(app, files)
@@ -145,6 +147,7 @@ object PocketStore {
                         scanLibrary(app, files, booksTrees)
                     }
                     publishRecent()
+                    try { com.github.gezimos.inkos.pocket.wallpaper.PocketWallpaper.sync(app) } catch (_: Throwable) {}
                 } catch (t: Throwable) {
                     // Never take Home down: report the problem in Sources instead.
                     val st = _status.value
@@ -265,7 +268,9 @@ object PocketStore {
         run {
             for (e in unique) {
                 val prev = old[e.uri]
-                if (prev != null && prev.size == e.size && prev.lastModified == e.lastModified) {
+                val pc = prev?.coverFile
+                val prevCoverOk = pc == null || pc.endsWith(".src.jpg")
+                if (prev != null && prev.size == e.size && prev.lastModified == e.lastModified && prevCoverOk) {
                     found += prev.copy(relPath = e.relPath, fileName = e.name)
                 } else {
                     val info = EpubMeta.read(ctx, e.uri, hash(e.uri))

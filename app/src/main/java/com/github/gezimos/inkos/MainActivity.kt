@@ -241,6 +241,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (isOnboarding()) return super.dispatchKeyEvent(event)
+        if (BuildConfig.POCKET_HOME && pocketBackKey.handle(this, event)) return true
 
         // --- Fragment key handler ---
         val fragHandler = fragmentKeyHandler
@@ -368,33 +369,15 @@ class MainActivity : AppCompatActivity() {
                 return
             }
         }
-        if (BuildConfig.POCKET_HOME && intent.action == "android.intent.action.ASSIST") {
-            // Pocket OS: long-press Home (assist gesture) always returns to Pocket Home.
-            lastHomePressAt = 0L
-            backToHomeScreen()
-            return
-        }
         if (intent.action == Intent.ACTION_MAIN) {
-            if (BuildConfig.POCKET_HOME && intent.hasCategory(Intent.CATEGORY_HOME) &&
-                com.github.gezimos.inkos.pocket.PocketPrefs.bool(this, "home_double_drawer", true)
-            ) {
-                val now = android.os.SystemClock.uptimeMillis()
-                val isDouble = now - lastHomePressAt <= com.github.gezimos.inkos.pocket.PocketPrefs.S4.DOUBLE_PRESS_MS
-                // A double press consumes both presses, so a third press starts a new sequence.
-                lastHomePressAt = if (isDouble) 0L else now
-                if (isDouble) {
-                    try {
-                        navController.popBackStack(R.id.mainFragment, false)
-                        navController.navigate(R.id.appListFragment)
-                    } catch (_: Exception) {}
-                    return
-                }
-            }
             backToHomeScreen()
         }
     }
 
-    private var lastHomePressAt = 0L
+    /** Pocket OS: the S4 Home/Back key keeps Back on a short press; a long press opens the App Drawer. */
+    private val pocketBackKey = com.github.gezimos.inkos.pocket.BackLongPress {
+        com.github.gezimos.inkos.pocket.drawer.PocketDrawerActivity.start(this)
+    }
 
     private fun navigateToSimpleTray() {
         if (!::navController.isInitialized) return

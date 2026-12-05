@@ -14,7 +14,7 @@ import android.provider.Settings
  *  1. the app the user assigned (long-press a dock item),
  *  2. an installed launchable app whose visible label matches the slot's hints,
  *  3. otherwise the user is asked to pick an app.
- * The Settings slot defaults to the platform's documented Settings.ACTION_SETTINGS intent.
+ * The Settings slot defaults to the device's own launchable Settings app (as the stock launcher opens it).
  */
 object PocketDock {
 
@@ -87,6 +87,10 @@ object PocketDock {
             assign(ctx, slot, null) // stale assignment (app removed)
         }
         if (slot == Slot.SETTINGS) {
+            // Open the device's own Settings app through its launcher entry, exactly as the stock
+            // XTEINK launcher does. The generic ACTION_SETTINGS intent can resolve to a different
+            // (AOSP) settings screen that looks unlike the native one.
+            nativeSettings(ctx)?.let { if (start(ctx, it.component)) return LaunchResult.Launched }
             return try {
                 ctx.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 LaunchResult.Launched
@@ -97,6 +101,12 @@ object PocketDock {
         val found = autoDetect(ctx, slot) ?: return LaunchResult.NeedsChoice
         assign(ctx, slot, found.component)
         return if (start(ctx, found.component)) LaunchResult.AutoAssigned(found.label) else LaunchResult.NeedsChoice
+    }
+
+    /** The launchable app labelled "Settings"; an OEM one is preferred over AOSP's. */
+    fun nativeSettings(ctx: Context): LaunchableApp? {
+        val apps = launchableApps(ctx).filter { it.label.trim().equals("settings", true) || it.label.trim().equals("setting", true) }
+        return apps.firstOrNull { it.component.packageName != "com.android.settings" } ?: apps.firstOrNull()
     }
 
     fun start(ctx: Context, component: ComponentName): Boolean = try {

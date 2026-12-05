@@ -40,6 +40,10 @@ import com.github.gezimos.inkos.ui.compose.GestureHelper
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlin.math.abs
 
+/** Per-distance layout of side covers: scale and centre offset (in centre-cover widths). */
+private val SCALE = floatArrayOf(1f, 0.78f, 0.62f, 0.52f)
+private val SHIFT = floatArrayOf(0f, 0.50f, 0.82f, 1.04f)
+
 /** One carousel entry: a recently read book, or a recently added one used to fill empty slots. */
 data class CarouselBook(val title: String, val author: String?, val coverFile: String?, val recent: RecentBook?, val book: LibraryBook?)
 
@@ -123,10 +127,14 @@ fun CoverflowCarousel(
                 },
             contentAlignment = Alignment.Center
         ) {
-            val heightLimit = maxHeight * 0.97f
-            val widthShare = if (large) 0.56f else 0.48f
-            val w = minOf(heightLimit * (2f / 3f), maxWidth * widthShare)
             val half = minOf((visible - 1) / 2, (n - 1) / 2).coerceAtLeast(0)
+            // Size the centre cover so the outermost (turned, scaled) cover stays inside the side margins.
+            val margin = if (large) 10.dp else 18.dp
+            val turned = 0.80f // horizontal footprint of a cover turned ~38°
+            val extent = if (half == 0) 0.5f else (1..half).maxOf { SHIFT[it] + SCALE[it] * turned / 2f }
+            val byWidth = (maxWidth / 2 - margin) / extent
+            val heightLimit = maxHeight * (if (large) 0.98f else 0.92f)
+            val w = minOf(heightLimit * (2f / 3f), byWidth)
             // Draw far covers first so nearer ones overlap them.
             for (dist in half downTo 1) {
                 for (side in intArrayOf(-1, 1)) {
@@ -134,8 +142,8 @@ fun CoverflowCarousel(
                     val idx = ((sel + d) % n + n) % n
                     if (n == 2 && side == -1) continue
                     val b = books[idx]
-                    val scale = when (dist) { 1 -> 0.80f; 2 -> 0.66f; else -> 0.56f }
-                    val shift = when (dist) { 1 -> 0.56f; 2 -> 0.92f; else -> 1.18f }
+                    val scale = SCALE[dist]
+                    val shift = SHIFT[dist]
                     BookCover(
                         b.coverFile, b.title, ink, paper,
                         modifier = Modifier
@@ -178,13 +186,10 @@ fun CoverflowCarousel(
                 modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp)
             )
         }
-        val sub = listOfNotNull(
-            if (showAuthor) book.author?.takeIf { it.isNotBlank() } else null,
-            if (n > 1) "${sel + 1} of $n" else null
-        ).joinToString(" · ")
-        if (sub.isNotEmpty()) {
+        val author = if (showAuthor) book.author?.takeIf { it.isNotBlank() } else null
+        if (author != null) {
             Text(
-                sub,
+                author,
                 color = ink, fontSize = type.label, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp)

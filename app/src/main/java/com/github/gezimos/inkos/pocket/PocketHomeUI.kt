@@ -195,7 +195,8 @@ fun PocketHomeUI(
                 .padding(bottom = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            DockItem(PocketDock.Slot.READER, Icons.Outlined.MenuBook, ink, paper, { launch(it) }, { pickFor = it })
+            // Reader opens My Library; books then open in the device's default reader.
+            DockItem(PocketDock.Slot.READER, Icons.Outlined.MenuBook, ink, paper, { PocketLibraryActivity.start(ctx) }, { pickFor = it })
             DockItem(PocketDock.Slot.TRANSFER, Icons.Outlined.SwapHoriz, ink, paper, { launch(it) }, { pickFor = it })
             DockItem(PocketDock.Slot.FILES, Icons.Outlined.Folder, ink, paper, { launch(it) }, { pickFor = it })
             DockItem(PocketDock.Slot.SETTINGS, Icons.Outlined.Settings, ink, paper, { launch(it) }, { pickFor = it })

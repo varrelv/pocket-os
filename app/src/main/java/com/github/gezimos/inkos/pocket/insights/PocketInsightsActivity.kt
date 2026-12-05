@@ -78,12 +78,32 @@ import java.util.Locale
  * Reading statistics. Unavailable numbers are shown as unavailable, never guessed.
  * Navigation: ‹ section name ›, or swipe. Swipe from the left edge / Back returns Home.
  */
-class PocketInsightsActivity : AppCompatActivity() {
+class PocketInsightsActivity : com.github.gezimos.inkos.pocket.PocketActivity() {
     companion object {
         fun start(ctx: Context) = ctx.startActivity(Intent(ctx, PocketInsightsActivity::class.java))
     }
 
     private val reload = mutableIntStateOf(0)
+    /** Physical volume keys step through sections, only while Insights is open. */
+    private val sectionSteps = mutableIntStateOf(0)
+    private var stepDir = 0
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val d = when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_VOLUME_UP -> 1
+            android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> -1
+            else -> 0
+        }
+        if (d != 0) {
+            // One step per physical press: ignore key repeats and the UP event.
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                stepDir = d
+                sectionSteps.intValue += 1
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,7 +112,7 @@ class PocketInsightsActivity : AppCompatActivity() {
         setContent {
             InkOSTheme {
                 ProvidePocketType {
-                    InsightsScreen(Theme.colors.text, Theme.colors.background, reload.intValue)
+                    InsightsScreen(Theme.colors.text, Theme.colors.background, reload.intValue, sectionSteps.intValue) { stepDir }
                 }
             }
         }
@@ -113,7 +133,7 @@ class PocketInsightsActivity : AppCompatActivity() {
 private val SECTIONS = listOf("Today", "Stats", "Calendar", "Books")
 
 @Composable
-private fun InsightsScreen(ink: Color, paper: Color, reloadKey: Int) {
+private fun InsightsScreen(ink: Color, paper: Color, reloadKey: Int, keySteps: Int, keyDir: () -> Int) {
     val ctx = LocalContext.current
     val type = LocalPocketType.current
     var section by remember { mutableIntStateOf(0) }
@@ -121,6 +141,7 @@ private fun InsightsScreen(ink: Color, paper: Color, reloadKey: Int) {
     LaunchedEffect(reloadKey) { state = withContext(Dispatchers.IO) { KoStats.load(ctx) } }
 
     fun go(d: Int) { section = (section + d + SECTIONS.size) % SECTIONS.size }
+    LaunchedEffect(keySteps) { if (keySteps > 0) go(keyDir()) }
 
     Column(
         modifier = Modifier
@@ -319,8 +340,9 @@ private fun BooksSection(data: InsightsData, ink: Color, paper: Color) {
         if (mostRead) data.books.sortedByDescending { it.seconds } else data.books.sortedByDescending { it.lastActivity }
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             Toggle("Recently Read", !mostRead, ink, paper) { mostRead = false }
+            Text("·", color = ink, fontSize = type.label)
             Toggle("Most Read", mostRead, ink, paper) { mostRead = true }
         }
         if (list.isEmpty()) {
@@ -343,16 +365,16 @@ private fun BooksSection(data: InsightsData, ink: Color, paper: Color) {
     }
 }
 
+/** Compact text tab: bold + underlined when active, 40dp tall touch target, no box. */
 @Composable
-private fun Toggle(label: String, on: Boolean, ink: Color, paper: Color, onClick: () -> Unit) {
-    Text(
-        label, color = if (on) paper else ink, fontSize = LocalPocketType.current.label, fontWeight = FontWeight.Bold,
-        modifier = Modifier
-            .background(if (on) ink else paper, RoundedCornerShape(16.dp))
-            .border(2.dp, ink, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    )
+private fun Toggle(label: String, on: Boolean, ink: Color, @Suppress("UNUSED_PARAMETER") paper: Color, onClick: () -> Unit) {
+    Box(Modifier.height(40.dp).clickable(onClick = onClick).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+        Text(
+            label, color = if (on) ink else ink.copy(alpha = 0.55f), fontSize = LocalPocketType.current.label,
+            fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+            textDecoration = if (on) androidx.compose.ui.text.style.TextDecoration.Underline else null
+        )
+    }
 }
 
 private fun matchCover(b: BookStat, library: List<LibraryBook>): LibraryBook? {

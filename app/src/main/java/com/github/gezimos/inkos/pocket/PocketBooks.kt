@@ -33,15 +33,15 @@ object PocketBooks {
         if (b != null) open(ctx, b) else fallback(ctx, recent.displayTitle, notInLibrary = true)
     }
 
+    /**
+     * Opens the book with the device's default reader for EPUB files (no package is forced), exactly like
+     * opening it from the native file manager. If no default is set, Android shows its own app chooser.
+     * KOReader stays the data source for history and statistics.
+     */
     private fun openUri(ctx: Context, uri: Uri, title: String) {
-        val reader = PocketDock.assigned(ctx, PocketDock.Slot.READER)
-            ?: PocketDock.autoDetect(ctx, PocketDock.Slot.READER)?.component?.also {
-                PocketDock.assign(ctx, PocketDock.Slot.READER, it)
-            }
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, EPUB)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (reader != null) intent.setPackage(reader.packageName)
         try {
             ctx.startActivity(intent)
         } catch (_: Exception) {
@@ -51,7 +51,7 @@ object PocketBooks {
 
     private fun fallback(ctx: Context, title: String, notInLibrary: Boolean) {
         val launched = PocketDock.launch(ctx, PocketDock.Slot.READER) !is PocketDock.LaunchResult.NeedsChoice
-        val why = if (notInLibrary) "Add its folder in My Library to open it directly." else "The reader did not accept the file."
+        val why = if (notInLibrary) "Add its folder in My Library to open it directly." else "No app on this device opens EPUB files directly."
         Toast.makeText(
             ctx,
             if (launched) "Opened your reader. Find “$title” there. $why" else "Set the Reader shortcut first (long-press Reader).",

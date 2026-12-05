@@ -71,7 +71,7 @@ import java.io.File
  * are edited in place through inkOS [Prefs], so nothing is duplicated.
  * The full inkOS settings remain reachable under About & Recovery › Advanced.
  */
-class PocketSettingsActivity : AppCompatActivity() {
+class PocketSettingsActivity : com.github.gezimos.inkos.pocket.PocketActivity() {
     companion object {
         fun start(ctx: Context) = ctx.startActivity(Intent(ctx, PocketSettingsActivity::class.java))
     }
@@ -113,28 +113,40 @@ private val SECTIONS = listOf(
 private fun SettingsScreen(ink: Color, paper: Color, resumeTick: Int, onClose: () -> Unit) {
     val type = LocalPocketType.current
     var section by remember { mutableIntStateOf(-1) }
-    var sources by remember { mutableStateOf(false) }
-    BackHandler(enabled = section >= 0) { if (sources) sources = false else section = -1 }
+    var sub by remember { mutableStateOf<String?>(null) }
+    fun back() {
+        when {
+            sub == "wall_book" || sub == "wall_image" -> sub = "wallpaper"
+            sub != null -> sub = null
+            else -> section = -1
+        }
+    }
+    BackHandler(enabled = section >= 0) { back() }
 
     Column(Modifier.fillMaxSize().background(paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
         Row(Modifier.fillMaxWidth().padding(end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             PocketIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", ink) {
-                when {
-                    sources -> sources = false
-                    section >= 0 -> section = -1
-                    else -> onClose()
-                }
+                if (section >= 0) back() else onClose()
             }
             Text(
-                when { sources -> "Manage Sources"; section >= 0 -> SECTIONS[section]; else -> "Settings" },
+                when (sub) {
+                    "sources" -> "Manage Sources"
+                    "wallpaper" -> "Wallpaper"
+                    "wall_book" -> "Choose a book"
+                    "wall_image" -> "Custom image"
+                    else -> if (section >= 0) SECTIONS[section] else "Settings"
+                },
                 color = ink, fontSize = type.title, fontWeight = FontWeight.Bold
             )
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp)) {
             when {
-                sources -> SourcesPanel(ink)
+                sub == "sources" -> SourcesPanel(ink)
+                sub == "wallpaper" -> WallpaperPanel(ink, paper, resumeTick) { sub = it }
+                sub == "wall_book" -> WallpaperBookPicker(ink) { sub = "wallpaper" }
+                sub == "wall_image" -> WallpaperImagePicker(ink) { sub = "wallpaper" }
                 section < 0 -> SECTIONS.forEachIndexed { i, s -> NavRow(s, ink) { section = i } }
-                else -> SectionBody(section, ink, paper, resumeTick, openSources = { sources = true })
+                else -> SectionBody(section, ink, paper, resumeTick, openSub = { sub = it })
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -194,7 +206,8 @@ private fun Note(text: String, ink: Color) =
 // ---------- sections ----------
 
 @Composable
-private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int, openSources: () -> Unit) {
+private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int, openSub: (String) -> Unit) {
+    val openSources = { openSub("sources") }
     val ctx = LocalContext.current
     val cfg = rememberPocketConfig()
     var inkRev by remember { mutableIntStateOf(0) }
@@ -208,8 +221,14 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
                 "Standard is calibrated for the S4 screen.") { put("text_scale", it.name) }
             Choice("Theme", prefs.appTheme, listOf(Constants.Theme.Light, Constants.Theme.Dark), { it.name }, ink,
                 "Light is recommended for E-Ink.") { t -> edit { appTheme = t } }
-            Toggle("Android status bar", prefs.showStatusBar, ink, "Pocket OS shows its own battery. Applies when you return Home.") { v -> edit { showStatusBar = v } }
-            Note("Android's display size (DPI) is never changed by Pocket OS.", ink)
+            Toggle("Android status bar on Home", prefs.showStatusBar, ink,
+                "Off: Home shows only its own battery and clock. Other Pocket screens always keep the native status bar. Applies when you return Home.") { v -> edit { showStatusBar = v } }
+            Choice("Cover rendering", com.github.gezimos.inkos.pocket.image.EinkImages.preset(ctx),
+                com.github.gezimos.inkos.pocket.image.EinkImages.Preset.entries.toList(), { it.label }, ink,
+                "E-Ink tuning for every book cover and the wallpaper. Standard is balanced; Light lifts dark covers; High Detail sharpens artwork.") {
+                put("image_preset", it.name)
+            }
+            Note("Pocket OS styles only its own screens. It never changes Android's display size (DPI), resolution or font scale, so other apps look exactly as they do with the stock launcher.", ink)
         }
         1 -> { // Home Screen
             Toggle("Clock", cfg.showClock, ink) { put("home_clock", it) }
@@ -218,7 +237,9 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
             Choice("Date format", cfg.dateFormat, PocketPrefs.DateFormat.entries.toList(), { it.label }, ink) { put("date_format", it.name) }
             Toggle("Battery", cfg.showBattery, ink) { put("home_battery", it) }
             Toggle("Book carousel", cfg.carouselEnabled, ink) { put("carousel", it) }
+            ValueRow("Wallpaper & sleep screen", "›", ink, com.github.gezimos.inkos.pocket.wallpaper.PocketWallpaper.mode(ctx).label) { openSub("wallpaper") }
             Header("Shortcuts", ink)
+            Note("Reader opens My Library. Long-press a shortcut to change its app.", ink)
             var pick by remember { mutableStateOf<PocketDock.Slot?>(null) }
             var dockRev by remember { mutableIntStateOf(0) }
             PocketDock.Slot.entries.forEach { slot ->
@@ -265,11 +286,12 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
             ValueRow("Swipe left on Home", "My Library", ink)
             ValueRow("Swipe right on Home", "Reading Insights", ink)
             ValueRow("Swipe up on Home", "App Drawer", ink)
+            ValueRow("Swipe down on Home", "Quick Controls", ink)
             ValueRow("Long-press Home background", "Settings", ink)
+            ValueRow("Home button (short press)", "Back", ink)
+            ValueRow("Home button (long press)", "App Drawer", ink, "Works on Pocket OS screens; other apps keep Android's own behaviour.")
+            ValueRow("Volume buttons in Reading Insights", "Next / previous", ink)
             Toggle("Page buttons move the carousel", cfg.pageKeysCarousel, ink) { put("page_keys_carousel", it) }
-            Toggle("Double-press Home opens App Drawer", cfg.homeDoublePressDrawer, ink) { put("home_double_drawer", it) }
-            ValueRow("Long-press Home returns Home", "Set up ›", ink,
-                "Android sends long-press Home to the assist app. Choose Pocket OS as the assist app to use it.") { openAssistSettings(ctx) }
             Toggle("E-Ink refresh on screen change", prefs.einkRefreshEnabled, ink, "Clears ghosting when screens change.") { v -> edit { einkRefreshEnabled = v } }
             Toggle("Volume keys turn pages", prefs.useVolumeKeysForPages, ink, "In lists such as the App Drawer.") { v -> edit { useVolumeKeysForPages = v } }
             Note("The S4 has no vibration motor, so there are no haptic options.", ink)
@@ -280,7 +302,19 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
             ValueRow("Bluetooth", "›", ink) { open(ctx, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
             val battery = remember(resumeTick) { batteryText(ctx) }
             ValueRow("Battery", battery, ink) { open(ctx, Intent(Intent.ACTION_POWER_USAGE_SUMMARY), Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) }
-            ValueRow("Android settings", "›", ink) { open(ctx, Intent(Settings.ACTION_SETTINGS)) }
+            Header("Quick Controls & To-Do", ink)
+            ValueRow("Open Quick Controls", "›", ink, "Also: swipe down on Home.") { com.github.gezimos.inkos.pocket.quick.PocketQuickActivity.start(ctx) }
+            Toggle("Show light controls expanded", cfg.quickExpanded, ink, "Minimized by default; the last choice is remembered.") { put("quick_expanded", it) }
+            ValueRow("Clear completed tasks", "›", ink, "Tasks are stored only on this device.") {
+                com.github.gezimos.inkos.pocket.quick.PocketTodo.load(ctx)
+                com.github.gezimos.inkos.pocket.quick.PocketTodo.clearDone(ctx)
+                toast(ctx, "Completed tasks cleared.")
+            }
+            Header("System", ink)
+            ValueRow("Device settings", "›", ink) {
+                val native = PocketDock.nativeSettings(ctx)
+                if (native == null || !PocketDock.start(ctx, native.component)) open(ctx, Intent(Settings.ACTION_SETTINGS))
+            }
         }
         8 -> { // Data & Diagnostics
             val files = remember(resumeTick) { PocketAccess.hasAllFiles(ctx) }
@@ -290,6 +324,7 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
             ValueRow("Manage Sources", "›", ink, onClick = openSources)
             ValueRow("Rebuild library and covers", "›", ink, "Clears the cover cache and rescans all sources.") {
                 File(ctx.filesDir, "pocket_covers").deleteRecursively()
+                com.github.gezimos.inkos.pocket.image.EinkImages.clearCache(ctx)
                 File(ctx.filesDir, "pocket_library_index.json").delete()
                 PocketStore.refresh(ctx, rescanLibrary = true)
                 toast(ctx, "Rebuilding library…")

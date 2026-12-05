@@ -37,3 +37,5 @@
 
 # Pocket OS: Gson-persisted library index
 -keep class com.github.gezimos.inkos.pocket.data.** { *; }
+-keep class com.github.gezimos.inkos.pocket.quick.TodoItem { *; }
+-keep class com.github.gezimos.inkos.pocket.quick.PocketTodo$Store { *; }

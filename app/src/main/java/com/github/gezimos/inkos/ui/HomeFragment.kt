@@ -428,12 +428,16 @@ class HomeFragmentCompose : Fragment() {
                             onSwipeRight = {
                                 pocketSwipeRight()
                             },
-                            onSwipeUp = if (prefs.swipeUpAction != Action.Disabled) {
+                            onSwipeUp = if (com.github.gezimos.inkos.BuildConfig.POCKET_HOME) {
+                                { com.github.gezimos.inkos.pocket.drawer.PocketDrawerActivity.start(requireContext()) }
+                            } else if (prefs.swipeUpAction != Action.Disabled) {
                                 {
                                     try { GestureHelper.handleSwipeUp(requireContext(), this@HomeFragmentCompose, viewModel, prefs) } catch (_: Exception) {}
                                 }
                             } else null,
-                            onSwipeDown = if (prefs.swipeDownAction != Action.Disabled) {
+                            onSwipeDown = if (com.github.gezimos.inkos.BuildConfig.POCKET_HOME) {
+                                { com.github.gezimos.inkos.pocket.quick.PocketQuickActivity.start(requireContext()) }
+                            } else if (prefs.swipeDownAction != Action.Disabled) {
                                 {
                                     try { GestureHelper.handleSwipeDown(requireContext(), this@HomeFragmentCompose, viewModel, prefs) } catch (_: Exception) {}
                                 }

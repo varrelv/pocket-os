@@ -1,11 +1,11 @@
 package com.github.gezimos.inkos.pocket
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -15,7 +15,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -27,6 +31,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import com.github.gezimos.inkos.pocket.image.EinkImages
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,18 +43,10 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Small LRU of decoded cover thumbnails so carousel and library don't decode twice. */
-private object CoverCache {
-    private val map = object : LinkedHashMap<String, ImageBitmap>(32, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?) = size > 48
-    }
-    @Synchronized fun get(k: String) = map[k]
-    @Synchronized fun put(k: String, v: ImageBitmap) { map[k] = v }
-}
-
 /**
- * Book cover: cached grayscale thumbnail, or a typographic fallback (bold title in a frame).
- * Always a 2:3 frame; the image is cropped, never stretched.
+ * Book cover rendered through the shared E-Ink pipeline ([EinkImages]) at the size it is drawn,
+ * or a typographic fallback (bold title in a thin frame). Always a 2:3 frame; cropped, never stretched.
+ * State is keyed on the cover + size + preset, so a carousel swap always shows the new book's cover.
  */
 @Composable
 fun BookCover(
@@ -60,36 +58,40 @@ fun BookCover(
     border: Dp = 2.dp,
     titleSize: TextUnit = 16.sp
 ) {
-    val img by produceState<ImageBitmap?>(initialValue = coverFile?.let { CoverCache.get(it) }, coverFile) {
-        if (value == null && coverFile != null) {
-            value = withContext(Dispatchers.IO) {
-                runCatching { BitmapFactory.decodeFile(coverFile)?.asImageBitmap() }.getOrNull()
-            }?.also { CoverCache.put(coverFile, it) }
+    val ctx = LocalContext.current
+    val rev by PocketPrefs.changes.collectAsState()
+    val preset = remember(rev) { EinkImages.preset(ctx) }
+    BoxWithConstraints(modifier = modifier.background(paper), contentAlignment = Alignment.Center) {
+        val widthPx = if (constraints.hasBoundedWidth) constraints.maxWidth else 320
+        val key = coverFile?.let { EinkImages.memoryKey(it, widthPx, preset) }
+        var img by remember(key) { mutableStateOf(coverFile?.let { EinkImages.fromMemory(it, widthPx, preset)?.asImageBitmap() }) }
+        LaunchedEffect(key) {
+            if (img == null && coverFile != null) {
+                img = withContext(Dispatchers.IO) { EinkImages.cover(ctx, coverFile, widthPx, preset)?.asImageBitmap() }
+            }
         }
-    }
-    // Real covers can go frameless; the typographic fallback always keeps a thin frame.
-    val frame = if (img == null && border < 1.5.dp) 1.5.dp else border
-    Box(
-        modifier = modifier
-            .background(paper)
-            .then(if (frame > 0.dp) Modifier.border(frame, ink, RoundedCornerShape(2.dp)) else Modifier),
-        contentAlignment = Alignment.Center
-    ) {
         val bmp = img
-        if (bmp != null) {
-            Image(bmp, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().padding(frame))
-        } else {
-            Text(
-                title,
-                color = ink,
-                fontSize = titleSize,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                maxLines = 5,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = titleSize * 1.15f,
-                modifier = Modifier.padding(8.dp)
-            )
+        // Real covers can go frameless; the typographic fallback always keeps a thin frame.
+        val frame = if (bmp == null && border < 1.5.dp) 1.5.dp else border
+        Box(
+            Modifier.fillMaxSize().then(if (frame > 0.dp) Modifier.border(frame, ink, RoundedCornerShape(2.dp)) else Modifier),
+            contentAlignment = Alignment.Center
+        ) {
+            if (bmp != null) {
+                Image(bmp, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().padding(frame))
+            } else {
+                Text(
+                    title,
+                    color = ink,
+                    fontSize = titleSize,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = titleSize * 1.15f,
+                    modifier = Modifier.padding(8.dp)
+                )
+            }
         }
     }
 }

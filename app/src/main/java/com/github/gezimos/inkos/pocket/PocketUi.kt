@@ -4,6 +4,7 @@ import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -148,5 +154,34 @@ fun SourcesPanel(ink: Color) {
         )
         Spacer(Modifier.height(20.dp))
         Text("Pocket OS only reads these folders. It never changes your books or KOReader's files.", color = ink, fontSize = type.caption)
+    }
+}
+
+/** Thin-stroke view icons (1.5dp), lighter than Material's filled glyphs; used by My Library's toggle. */
+@Composable
+fun ThinViewIcon(list: Boolean, description: String, ink: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.size(LocalPocketType.current.touch).clickable(onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.size(22.dp)) {
+            val st = 1.5.dp.toPx()
+            val s = size.width
+            if (list) {
+                for (i in 0..2) {
+                    val y = s * (0.2f + 0.3f * i)
+                    drawCircle(ink, radius = st, center = Offset(s * 0.1f, y))
+                    drawLine(ink, Offset(s * 0.28f, y), Offset(s * 0.95f, y), strokeWidth = st)
+                }
+            } else {
+                val g = s * 0.12f
+                val c = (s - g) / 2
+                for (r in 0..1) for (col in 0..1) {
+                    drawRect(ink, topLeft = Offset(col * (c + g) + st / 2, r * (c + g) + st / 2),
+                        size = Size(c - st, c - st), style = Stroke(width = st))
+                }
+            }
+        }
     }
 }

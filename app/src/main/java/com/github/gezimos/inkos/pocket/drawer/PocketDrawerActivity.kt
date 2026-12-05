@@ -1,0 +1,193 @@
+package com.github.gezimos.inkos.pocket.drawer
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import com.github.gezimos.inkos.pocket.LocalPocketType
+import com.github.gezimos.inkos.pocket.PocketActivity
+import com.github.gezimos.inkos.pocket.PocketDock
+import com.github.gezimos.inkos.pocket.ProvidePocketType
+import com.github.gezimos.inkos.style.InkOSTheme
+import com.github.gezimos.inkos.style.Theme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Pocket OS App Drawer: every launchable app (system apps included), A–Z, drawn with the same tile as the
+ * Home shortcuts (outlined rounded square + label). No title; the native status bar stays visible.
+ * Page buttons scroll a screen at a time. Long-press a tile for App info.
+ * Discovery reuses PocketDock.launchableApps (PackageManager ACTION_MAIN/LAUNCHER).
+ */
+class PocketDrawerActivity : PocketActivity() {
+    companion object {
+        fun start(ctx: Context) = ctx.startActivity(
+            Intent(ctx, PocketDrawerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        )
+    }
+
+    override val backLongPressOpensDrawer = false
+    private val pageSteps = mutableIntStateOf(0)
+    private var pageDir = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { InkOSTheme { ProvidePocketType { DrawerScreen(Theme.colors.text, Theme.colors.background, pageSteps.intValue) { pageDir } } } }
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val d = when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_PAGE_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> 1
+            android.view.KeyEvent.KEYCODE_PAGE_UP, android.view.KeyEvent.KEYCODE_VOLUME_UP -> -1
+            else -> 0
+        }
+        if (d != 0) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) { pageDir = d; pageSteps.intValue += 1 }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        finish() // leaving the drawer (e.g. after launching an app) always returns to Home next time
+    }
+}
+
+private object IconCache {
+    private val map = object : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?) = size > 120
+    }
+    @Synchronized fun get(k: String) = map[k]
+    @Synchronized fun put(k: String, v: ImageBitmap) { map[k] = v }
+}
+
+private val GRAY = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DrawerScreen(ink: Color, paper: Color, pageSteps: Int, pageDir: () -> Int) {
+    val ctx = LocalContext.current
+    val type = LocalPocketType.current
+    var apps by remember { mutableStateOf<List<PocketDock.LaunchableApp>>(emptyList()) }
+    LaunchedEffect(Unit) { apps = withContext(Dispatchers.IO) { PocketDock.launchableApps(ctx) } }
+    var info by remember { mutableStateOf<PocketDock.LaunchableApp?>(null) }
+    val grid = rememberLazyGridState()
+    LaunchedEffect(pageSteps) { if (pageSteps > 0) page(grid, pageDir()) }
+
+    Box(Modifier.fillMaxSize().background(paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        if (apps.isEmpty()) {
+            Text("Loading apps…", color = ink, fontSize = type.body, modifier = Modifier.align(Alignment.Center))
+        }
+        LazyVerticalGrid(
+            state = grid,
+            columns = GridCells.Fixed(4),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            items(apps, key = { it.component.flattenToString() }) { app ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth().combinedClickable(
+                        onClick = { PocketDock.start(ctx, app.component) },
+                        onLongClick = { info = app }
+                    ).padding(4.dp)
+                ) {
+                    val k = app.component.flattenToString()
+                    var icon by remember(k) { mutableStateOf(IconCache.get(k)) }
+                    LaunchedEffect(k) {
+                        if (icon == null) icon = withContext(Dispatchers.IO) {
+                            try { ctx.packageManager.getActivityIcon(app.component).toBitmap(96, 96).asImageBitmap().also { IconCache.put(k, it) } } catch (_: Exception) { null }
+                        }
+                    }
+                    // Same tile as the Home shortcuts: 56dp outlined rounded square.
+                    Box(
+                        Modifier.size(56.dp).border(2.dp, ink, RoundedCornerShape(12.dp)).background(paper, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        icon?.let { Image(it, contentDescription = null, colorFilter = GRAY, modifier = Modifier.size(32.dp)) }
+                    }
+                    Text(
+                        app.label, color = ink, fontSize = type.caption, fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        lineHeight = type.caption * 1.15f, modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    info?.let { app ->
+        AlertDialog(
+            onDismissRequest = { info = null },
+            containerColor = paper,
+            title = { Text(app.label, color = ink, fontWeight = FontWeight.Bold) },
+            text = { Text(app.component.packageName, color = ink, fontSize = type.caption) },
+            confirmButton = {
+                TextButton(onClick = {
+                    info = null
+                    try {
+                        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.component.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) {}
+                }) { Text("App info", color = ink, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { info = null }) { Text("Close", color = ink) } }
+        )
+    }
+}
+
+/** Scrolls one screen of rows (no animation, for E-Ink). */
+private suspend fun page(grid: LazyGridState, dir: Int) {
+    val visible = grid.layoutInfo.visibleItemsInfo.size.coerceAtLeast(4)
+    val target = (grid.firstVisibleItemIndex + dir * (visible - 4)).coerceIn(0, (grid.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+    grid.scrollToItem(target)
+}

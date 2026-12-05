@@ -77,7 +77,7 @@ import java.util.Date
  * tap to open in the reader. A separate screen so its scrolling never fights Home gestures.
  * Swipe right or Back returns Home. No animation (E-Ink).
  */
-class PocketLibraryActivity : AppCompatActivity() {
+class PocketLibraryActivity : com.github.gezimos.inkos.pocket.PocketActivity() {
 
     companion object {
         fun start(ctx: Context) {
@@ -162,10 +162,7 @@ private fun LibraryScreen(ink: Color, paper: Color, onClose: () -> Unit) {
                 PocketStore.refresh(ctx, rescanLibrary = true)
                 toast(ctx, "Refreshing library…")
             }
-            PocketIconButton(
-                if (gallery) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
-                if (gallery) "List view" else "Gallery view", ink
-            ) {
+            ThinViewIcon(list = gallery, description = if (gallery) "List view" else "Gallery view", ink = ink) {
                 PocketPrefs.put(ctx, "library_view", if (gallery) PocketPrefs.LibraryView.LIST.name else PocketPrefs.LibraryView.GALLERY.name)
             }
         }

@@ -111,7 +111,8 @@ data class PocketConfig(
     val goalMinutes: Int,
     val weekStartsMonday: Boolean,
     val pageKeysCarousel: Boolean,
-    val homeDoublePressDrawer: Boolean
+    val homeDoublePressDrawer: Boolean,
+    val quickExpanded: Boolean
 ) {
     companion object {
         fun load(ctx: Context) = PocketConfig(
@@ -132,7 +133,9 @@ data class PocketConfig(
             goalMinutes = PocketPrefs.int(ctx, "goal_minutes", 0),
             weekStartsMonday = PocketPrefs.bool(ctx, "week_monday", true),
             pageKeysCarousel = PocketPrefs.bool(ctx, "page_keys_carousel", true),
-            homeDoublePressDrawer = PocketPrefs.bool(ctx, "home_double_drawer", true)
+            homeDoublePressDrawer = PocketPrefs.bool(ctx, "home_double_drawer", true),
+            // Quick Controls start minimized; the last choice is remembered.
+            quickExpanded = PocketPrefs.bool(ctx, "quick_expanded", false)
         )
     }
 }

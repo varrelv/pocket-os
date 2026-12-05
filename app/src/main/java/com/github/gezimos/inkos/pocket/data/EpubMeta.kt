@@ -26,7 +26,7 @@ data class EpubInfo(val title: String?, val author: String?, val series: String?
 object EpubMeta {
     private const val MAX_TEXT = 2 * 1024 * 1024
     private const val MAX_IMAGE = 8 * 1024 * 1024
-    private const val THUMB_W = 300
+    private const val SRC_W = 720
 
     fun read(ctx: Context, uri: String, cacheKey: String): EpubInfo {
         val texts = HashMap<String, String>()
@@ -151,20 +151,16 @@ object EpubMeta {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                     var sample = 1
-                    while (bounds.outWidth / (sample * 2) >= THUMB_W) sample *= 2
+                    while (bounds.outWidth / (sample * 2) >= SRC_W) sample *= 2
                     val src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
                         ?: return null
-                    val w = THUMB_W
+                    // Keep an untouched colour source; E-Ink processing happens per surface in EinkImages.
+                    val w = minOf(SRC_W, src.width)
                     val h = (src.height.toFloat() * w / src.width).toInt().coerceAtLeast(1)
-                    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                    val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-                        colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
-                    }
-                    Canvas(out).drawBitmap(src, null, android.graphics.Rect(0, 0, w, h), paint)
-                    src.recycle()
+                    val out = if (w == src.width) src else Bitmap.createScaledBitmap(src, w, h, true).also { src.recycle() }
                     val dir = File(ctx.filesDir, "pocket_covers").apply { mkdirs() }
-                    val f = File(dir, "$cacheKey.png")
-                    FileOutputStream(f).use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    val f = File(dir, "$cacheKey.src.jpg")
+                    FileOutputStream(f).use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
                     out.recycle()
                     return f.absolutePath
                 }
