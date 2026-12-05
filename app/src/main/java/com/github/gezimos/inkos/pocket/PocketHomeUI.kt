@@ -39,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,15 +51,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.text.style.TextOverflow
 import com.github.gezimos.inkos.pocket.data.PocketAccess
 import com.github.gezimos.inkos.pocket.data.PocketStore
 import com.github.gezimos.inkos.pocket.data.findActivity
-import com.github.gezimos.inkos.pocket.data.RecentBook
 import com.github.gezimos.inkos.pocket.data.SourceState
 import com.github.gezimos.inkos.ui.compose.HomeUiRenderState
 
@@ -98,6 +91,22 @@ fun PocketHomeUI(
     val topPad = if (showStatusBar) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() else 0.dp
     val bottomPad = if (showNavigationBar) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
 
+    val cfg = rememberPocketConfig()
+    val type = LocalPocketType.current
+    val library by PocketStore.library.collectAsState()
+    val carousel = remember(recent, library, cfg.carouselCount) { PocketCarousel.build(recent, library, cfg.carouselCount) }
+    val clockText = remember(state.clockText, cfg.clockFormat) {
+        val is24 = when (cfg.clockFormat) {
+            PocketPrefs.ClockFormat.H24 -> true
+            PocketPrefs.ClockFormat.H12 -> false
+            PocketPrefs.ClockFormat.SYSTEM -> android.text.format.DateFormat.is24HourFormat(ctx)
+        }
+        java.text.SimpleDateFormat(if (is24) "HH:mm" else "h:mm", java.util.Locale.getDefault()).format(java.util.Date())
+    }
+    val dateText = remember(state.clockText, state.dateText, cfg.dateFormat) {
+        java.text.SimpleDateFormat(cfg.dateFormat.pattern, java.util.Locale.getDefault()).format(java.util.Date())
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -114,62 +123,76 @@ fun PocketHomeUI(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.End
+                .height(30.dp)
+                .padding(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            BatteryIndicator(state.batteryText, state.isCharging, ink, paper)
+            if (cfg.showBattery) BatteryIndicator(state.batteryText, state.isCharging, ink, paper)
         }
 
-        // Recent books from KOReader history (Data Hub), or an actionable empty state
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(vertical = 4.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            when {
-                recent.isNotEmpty() -> RecentCarousel(recent, ink, paper)
-                hub.koreaderState == SourceState.CONNECTED -> EmptyFrame(
-                    ink, "No recent books yet.", "Open a book in your reader and it will appear here.",
-                    action = "Open reader", onAction = { launch(PocketDock.Slot.READER) }
-                )
-                !hub.fileAccess -> EmptyFrame(
-                    ink, "Show your recent books here.",
-                    "Allow Pocket OS to read files. It finds KOReader's history and your books by itself, and never changes them.",
-                    action = "Allow file access", onAction = { ctx.findActivity()?.let { PocketAccess.request(it) } }
-                )
-                else -> EmptyFrame(
-                    ink, "Reading history not found.", "Open a book in KOReader once, then come back to Home.",
-                    action = "Open reader", onAction = { launch(PocketDock.Slot.READER) }
-                )
+        // Book area: coverflow of recent books, or an actionable empty state
+        if (cfg.carouselEnabled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    carousel.isNotEmpty() -> CoverflowCarousel(
+                        carousel, cfg.carouselCount, cfg.carouselLarge, cfg.carouselTitle, cfg.carouselAuthor, ink, paper
+                    )
+                    hub.koreaderState == SourceState.CONNECTED -> EmptyFrame(
+                        ink, "No recent books yet.", "Open a book in your reader and it will appear here.",
+                        action = "Open reader", onAction = { launch(PocketDock.Slot.READER) }
+                    )
+                    !hub.fileAccess -> EmptyFrame(
+                        ink, "Show your recent books here.",
+                        "Allow Pocket OS to read files. It finds KOReader's history and your books by itself, and never changes them.",
+                        action = "Allow file access", onAction = { ctx.findActivity()?.let { PocketAccess.request(it) } }
+                    )
+                    else -> EmptyFrame(
+                        ink, "Reading history not found.", "Open a book in KOReader once, then come back to Home.",
+                        action = "Open reader", onAction = { launch(PocketDock.Slot.READER) }
+                    )
+                }
             }
+        } else {
+            Spacer(Modifier.weight(1f))
         }
 
         // Clock + date
-        Text(
-            text = state.clockText + if (!state.is24Hour && state.amPmText.isNotBlank()) " ${state.amPmText}" else "",
-            color = ink,
-            fontSize = 60.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Text(
-            text = state.dateText,
-            color = ink,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 18.dp)
-        )
+        if (cfg.showClock) {
+            Text(
+                text = clockText,
+                color = ink,
+                fontSize = type.display,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                lineHeight = type.display,
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+            )
+        }
+        if (cfg.showDate) {
+            Text(
+                text = dateText,
+                color = ink,
+                fontSize = type.body,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+            )
+        }
+        Spacer(Modifier.height(14.dp))
 
         // Dock: Reader, Transfer, Files, Settings
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp)
-                .padding(bottom = 16.dp),
+                .padding(bottom = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             DockItem(PocketDock.Slot.READER, Icons.Outlined.MenuBook, ink, paper, { launch(it) }, { pickFor = it })
@@ -215,7 +238,7 @@ private fun DockItem(
         Text(
             slot.label,
             color = ink,
-            fontSize = 14.sp,
+            fontSize = LocalPocketType.current.label,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 4.dp)
         )
@@ -223,7 +246,7 @@ private fun DockItem(
 }
 
 @Composable
-private fun AppPickerDialog(slot: PocketDock.Slot, ink: Color, paper: Color, onDismiss: () -> Unit) {
+internal fun AppPickerDialog(slot: PocketDock.Slot, ink: Color, paper: Color, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val apps = remember { PocketDock.launchableApps(ctx) }
     val current = remember { PocketDock.assigned(ctx, slot) }
@@ -265,71 +288,6 @@ private fun PickerRow(label: String, selected: Boolean, ink: Color, onClick: () 
     ) {
         Text(if (selected) "●" else "○", color = ink, fontSize = 16.sp, modifier = Modifier.padding(end = 12.dp))
         Text(label, color = ink, fontSize = 17.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
-    }
-}
-
-/**
- * Recent-books carousel without animation (E-Ink): the selected cover sits in the centre,
- * neighbours peek in at the edges. Tap a neighbour to bring it to the centre, tap the centre to open.
- * Horizontal swipes stay free for Home navigation (swipe left = My Library).
- */
-@Composable
-private fun RecentCarousel(recent: List<RecentBook>, ink: Color, paper: Color) {
-    val ctx = LocalContext.current
-    var sel by remember { mutableIntStateOf(0) }
-    if (sel > recent.lastIndex) sel = 0
-    val current = recent[sel]
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
-            contentAlignment = Alignment.Center
-        ) {
-            val h = maxHeight * 0.96f
-            val w = minOf(h * (2f / 3f), maxWidth * 0.58f)
-            val ch = w * 1.5f
-            val nw = w * 0.72f
-            val shift = w / 2 + nw / 2 + 14.dp
-            if (sel > 0) {
-                val b = recent[sel - 1]
-                BookCover(
-                    b.book?.coverFile, b.displayTitle, ink, paper,
-                    modifier = Modifier.offset(x = -shift).width(nw).aspectRatio(2f / 3f)
-                        .clickable { sel -= 1 },
-                    titleSize = 12.sp
-                )
-            }
-            if (sel < recent.lastIndex) {
-                val b = recent[sel + 1]
-                BookCover(
-                    b.book?.coverFile, b.displayTitle, ink, paper,
-                    modifier = Modifier.offset(x = shift).width(nw).aspectRatio(2f / 3f)
-                        .clickable { sel += 1 },
-                    titleSize = 12.sp
-                )
-            }
-            BookCover(
-                current.book?.coverFile, current.displayTitle, ink, paper,
-                modifier = Modifier.width(w).height(ch).clickable { PocketBooks.open(ctx, current) },
-                border = 3.dp,
-                titleSize = 18.sp
-            )
-        }
-        Text(
-            current.displayTitle,
-            color = ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp)
-        )
-        val sub = listOfNotNull(current.author, if (recent.size > 1) "${sel + 1} of ${recent.size}" else null)
-            .joinToString("  ·  ")
-        if (sub.isNotEmpty()) {
-            Text(
-                sub,
-                color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
-            )
-        }
     }
 }
 

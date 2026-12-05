@@ -65,7 +65,7 @@ object PocketStore {
     private const val K_KOREADER = "koreader_tree"
     private const val K_BOOKS = "book_trees"
     private const val INDEX_FILE = "pocket_library_index.json"
-    private const val RECENT_LIMIT = 5
+    private const val RECENT_LIMIT = 7
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> })
     private val mutex = Mutex()
