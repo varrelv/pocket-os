@@ -341,9 +341,9 @@ object OnboardingScreen {
                         Text(
                             text = when (page) {
                                 0 -> "A distraction-free interface for clarity and focus. Optimized for e-ink devices, QWERTY and T9 phones."
-                                1 -> "inkOS does not collect, store, or share any data. There are no server connections and no tracking. Everything stays on your device."
-                                2 -> "To get the most out of inkOS, grant notification permissions so inkOS can forward you Android notifications in Home, Letters or Simple Tray."
-                                3 -> "To make inkOS your new app home, set it as a default launcher. You can change this later in Settings."
+                                1 -> "Pocket OS does not collect, store, or share any data. There are no server connections and no tracking. Everything stays on your device."
+                                2 -> "To get the most out of Pocket OS, grant notification permissions so Pocket OS can forward you Android notifications in Home, Letters or Simple Tray."
+                                3 -> "To make Pocket OS your new app home, set it as a default launcher. You can change this later in Settings."
                                 4 -> "To access settings, Pinch (zoom out) in home (empty areas) to open the quick settings. That will allow you to access All Settings or enable Edit Mode for the front-end editor."
                                 5 -> "Choose a color preset for your launcher, or skip to keep your current theme and start from scratch."
                                 6 -> "Select your home shortcuts and order them using Edit Favorites. You can still longpress on single apps in home to replace them individually like before."

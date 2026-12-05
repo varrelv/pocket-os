@@ -15,8 +15,11 @@ android {
         applicationId = "app.inkos"
         minSdk = 26
         targetSdk = 36
-        versionCode = 101013
-        versionName = "0.6"
+        // Pocket OS: versionCode grows with every CI run so each APK installs as an update.
+        // applicationId stays "app.inkos" for now because inkOS code refers to its own package id.
+        versionCode = 101013 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
+        versionName = "0.6-pocket.1"
+        buildConfigField("boolean", "POCKET_HOME", "true")
     }
 
     dependenciesInfo {
@@ -48,7 +51,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            resValue("string", "app_name", "inkOS Debug")
+            resValue("string", "app_name", "Pocket OS Debug")
         }
 
         getByName("release") {
@@ -59,7 +62,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            resValue("string", "app_name", "inkOS")
+            resValue("string", "app_name", "Pocket OS")
             val releaseSigning = signingConfigs.findByName("release")
             if (releaseSigning?.storeFile != null) {
                 signingConfig = releaseSigning
@@ -73,7 +76,7 @@ android {
                 val output = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
                 if (output?.outputFileName?.endsWith(".apk") == true) {
                     output.outputFileName =
-                        "${defaultConfig.applicationId}_v${defaultConfig.versionName}-Signed.apk"
+                        "pocket-os_v${defaultConfig.versionName}-release.apk"
                 }
             }
         }

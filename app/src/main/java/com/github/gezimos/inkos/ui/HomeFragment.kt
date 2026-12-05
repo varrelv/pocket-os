@@ -460,6 +460,16 @@ class HomeFragmentCompose : Fragment() {
                                 }
                         }
                     ) {
+                        if (com.github.gezimos.inkos.BuildConfig.POCKET_HOME) {
+                            com.github.gezimos.inkos.pocket.PocketHomeUI(
+                                state = fullRenderState,
+                                ink = com.github.gezimos.inkos.style.Theme.colors.text,
+                                paper = com.github.gezimos.inkos.style.Theme.colors.background,
+                                showStatusBar = prefs.showStatusBar,
+                                showNavigationBar = prefs.showNavigationBar,
+                                onOpenLauncherSettings = { navigateToInkOSSettings() }
+                            )
+                        } else
                         HomeUI(
                             state = fullRenderState,
                             selectedAppId = appsOnPage.getOrNull(selectedIndex.value)?.id,
