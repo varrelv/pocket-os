@@ -10,6 +10,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import com.github.gezimos.inkos.pocket.data.LibraryBook
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -80,7 +91,9 @@ class PocketLibraryActivity : AppCompatActivity() {
         overridePendingTransition(0, 0)
         setContent {
             InkOSTheme {
-                LibraryScreen(ink = Theme.colors.text, paper = Theme.colors.background, onClose = { finish() })
+                ProvidePocketType {
+                    LibraryScreen(ink = Theme.colors.text, paper = Theme.colors.background, onClose = { finish() })
+                }
             }
         }
     }
@@ -97,30 +110,29 @@ class PocketLibraryActivity : AppCompatActivity() {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryScreen(ink: Color, paper: Color, onClose: () -> Unit) {
     val ctx = LocalContext.current
+    val type = LocalPocketType.current
+    val cfg = rememberPocketConfig()
     val books by PocketStore.library.collectAsState()
     val hub by PocketStore.status.collectAsState()
-    var showSources by remember { mutableStateOf(false) }
+    val lastRead by PocketStore.lastRead.collectAsState()
+    var info by remember { mutableStateOf<LibraryBook?>(null) }
 
     val pickBooks = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) PocketStore.addBookFolder(ctx, uri)
     }
-    val pickKoreader = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) PocketStore.setKoreaderFolder(ctx, uri)
-    }
-
-    fun safe(launch: () -> Unit) {
-        try {
-            launch()
-        } catch (_: Exception) {
-            android.widget.Toast.makeText(ctx, "This device has no folder picker. Use Allow file access instead.", android.widget.Toast.LENGTH_LONG).show()
+    val allowFiles: () -> Unit = { ctx.findActivity()?.let { PocketAccess.request(it) } }
+    val sorted = remember(books, cfg.librarySort) {
+        when (cfg.librarySort) {
+            PocketPrefs.LibrarySort.TITLE -> books.sortedBy { it.displayTitle.lowercase() }
+            PocketPrefs.LibrarySort.AUTHOR -> books.sortedWith(compareBy({ (it.author ?: "\uFFFF").lowercase() }, { it.displayTitle.lowercase() }))
+            PocketPrefs.LibrarySort.ADDED -> books.sortedByDescending { it.lastModified }
         }
     }
-    val allowFiles: () -> Unit = { ctx.findActivity()?.let { PocketAccess.request(it) } }
-
-    BackHandler(enabled = showSources) { showSources = false }
+    val gallery = cfg.libraryView == PocketPrefs.LibraryView.GALLERY
 
     Column(
         modifier = Modifier
@@ -136,70 +148,122 @@ private fun LibraryScreen(ink: Color, paper: Color, onClose: () -> Unit) {
                 )
             }
     ) {
-        // Header
+        // Compact header: title, count, refresh, view toggle. No divider.
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                if (showSources) "Sources" else "My Library",
-                color = ink, fontSize = 26.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            if (!showSources && books.isNotEmpty()) {
-                Text("${books.size}", color = ink, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(end = 12.dp))
+            Text("My Library", color = ink, fontSize = type.title, fontWeight = FontWeight.Bold)
+            if (books.isNotEmpty()) {
+                Text("  ${books.size}", color = ink, fontSize = type.body, fontWeight = FontWeight.SemiBold)
             }
-            HeaderButton(if (showSources) "Done" else "Sources", ink) { showSources = !showSources }
+            Spacer(Modifier.weight(1f))
+            PocketIconButton(Icons.Outlined.Refresh, "Refresh", ink) {
+                PocketStore.refresh(ctx, rescanLibrary = true)
+                toast(ctx, "Refreshing library…")
+            }
+            PocketIconButton(
+                if (gallery) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                if (gallery) "List view" else "Gallery view", ink
+            ) {
+                PocketPrefs.put(ctx, "library_view", if (gallery) PocketPrefs.LibraryView.LIST.name else PocketPrefs.LibraryView.GALLERY.name)
+            }
         }
-        Box(Modifier.fillMaxWidth().height(2.dp).background(ink))
 
         when {
-            showSources -> SourcesPanel(
-                hub, ink,
-                onAllowFiles = allowFiles,
-                onAddBooks = { safe { pickBooks.launch(null) } },
-                onRemoveBooks = { PocketStore.removeBookFolder(ctx, it) },
-                onChooseKoreader = { safe { pickKoreader.launch(null) } },
-                onRescan = { PocketStore.refresh(ctx, rescanLibrary = true) }
-            )
-            books.isEmpty() -> EmptyLibrary(hub, ink, onAllowFiles = allowFiles) { safe { pickBooks.launch(null) } }
-            else -> LazyVerticalGrid(
+            books.isEmpty() -> EmptyLibrary(hub, ink, onAllowFiles = allowFiles) {
+                try { pickBooks.launch(null) } catch (_: Exception) { toast(ctx, "This device has no folder picker. Use Allow file access instead.") }
+            }
+            gallery -> LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(books, key = { it.uri }) { book ->
-                    Column(modifier = Modifier.clickable { PocketBooks.open(ctx, book) }) {
+                items(sorted, key = { it.uri }) { book ->
+                    Column(
+                        modifier = Modifier.combinedClickable(
+                            onClick = { PocketBooks.open(ctx, book) },
+                            onLongClick = { info = book }
+                        )
+                    ) {
                         BookCover(
                             book.coverFile, book.displayTitle, ink, paper,
                             modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
-                            titleSize = 12.sp
+                            border = 0.dp,
+                            titleSize = type.caption
                         )
                         Text(
                             book.displayTitle,
-                            color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 15.sp,
-                            modifier = Modifier.padding(top = 4.dp)
+                            color = ink, fontSize = type.caption, fontWeight = FontWeight.SemiBold,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = type.caption * 1.2f,
+                            modifier = Modifier.padding(top = 5.dp)
                         )
+                    }
+                }
+            }
+            else -> LazyColumn(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(sorted, key = { it.uri }) { book ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(onClick = { PocketBooks.open(ctx, book) }, onLongClick = { info = book }),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BookCover(
+                            book.coverFile, book.displayTitle, ink, paper,
+                            modifier = Modifier.width(48.dp).aspectRatio(2f / 3f),
+                            border = 0.dp,
+                            titleSize = 8.sp
+                        )
+                        Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                            Text(
+                                book.displayTitle, color = ink, fontSize = type.body, fontWeight = FontWeight.Bold,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis
+                            )
+                            if (cfg.libraryAuthor && !book.author.isNullOrBlank()) {
+                                Text(book.author, color = ink, fontSize = type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            lastRead[book.uri]?.let { t ->
+                                Text("Last opened ${shortDate(t * 1000)}", color = ink, fontSize = type.caption)
+                            }
+                        }
                     }
                 }
             }
         }
     }
+
+    info?.let { b -> BookInfoDialog(b, lastRead[b.uri], ink, paper, onOpen = { info = null; PocketBooks.open(ctx, b) }, onDismiss = { info = null }) }
 }
 
+private fun shortDate(ms: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))
+
+/** Long-press: what Pocket OS knows about the book, and where the file is. Nothing is edited. */
 @Composable
-private fun HeaderButton(label: String, ink: Color, onClick: () -> Unit) {
-    Text(
-        label,
-        color = ink, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-        modifier = Modifier
-            .clickable(onClick = onClick)
-            .border(2.dp, ink, RoundedCornerShape(6.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+private fun BookInfoDialog(book: LibraryBook, lastOpened: Long?, ink: Color, paper: Color, onOpen: () -> Unit, onDismiss: () -> Unit) {
+    val type = LocalPocketType.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = paper,
+        title = { Text(book.displayTitle, color = ink, fontWeight = FontWeight.Bold, fontSize = type.heading) },
+        text = {
+            Column {
+                book.author?.let { Text(it, color = ink, fontSize = type.body, fontWeight = FontWeight.SemiBold) }
+                book.series?.let { Text("Series: $it", color = ink, fontSize = type.label) }
+                Spacer(Modifier.height(10.dp))
+                Text(book.relPath, color = ink, fontSize = type.caption)
+                Text("${"%.1f".format(book.size / 1048576.0)} MB", color = ink, fontSize = type.caption)
+                lastOpened?.let { Text("Last opened ${shortDate(it * 1000)}", color = ink, fontSize = type.caption) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onOpen) { Text("Open", color = ink, fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close", color = ink) } }
     )
 }
 
@@ -227,7 +291,7 @@ private fun EmptyLibrary(hub: HubStatus, ink: Color, onAllowFiles: () -> Unit, o
         )
         if (!scanning && !hub.fileAccess) {
             Spacer(Modifier.height(20.dp))
-            HeaderButton("Allow file access", ink, onAllowFiles)
+            PocketButton("Allow file access", ink, onAllowFiles)
             Spacer(Modifier.height(14.dp))
             Text(
                 "Or choose a folder",
@@ -242,87 +306,3 @@ private fun EmptyLibrary(hub: HubStatus, ink: Color, onAllowFiles: () -> Unit, o
     }
 }
 
-@Composable
-private fun SourcesPanel(
-    hub: HubStatus,
-    ink: Color,
-    onAllowFiles: () -> Unit,
-    onAddBooks: () -> Unit,
-    onRemoveBooks: (Uri) -> Unit,
-    onChooseKoreader: () -> Unit,
-    onRescan: () -> Unit
-) {
-    val ctx = LocalContext.current
-    val trees = remember(hub.bookFolders) { PocketStore.bookTrees(ctx) }
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
-    ) {
-        Section("File access", ink)
-        Text(
-            if (hub.fileAccess) "Allowed. Pocket OS finds KOReader's history and all EPUBs by itself."
-            else "Not allowed. Allow it so Pocket OS can find your books and reading history.",
-            color = ink, fontSize = 15.sp, modifier = Modifier.padding(bottom = 10.dp)
-        )
-        if (!hub.fileAccess) HeaderButton("Allow file access", ink, onAllowFiles)
-        hub.message?.let { Text(it, color = ink, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
-
-        Spacer(Modifier.height(28.dp))
-        Section("KOReader", ink)
-        Text(hub.koreaderFolder ?: "Not connected", color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Text(
-            when (hub.koreaderState) {
-                SourceState.CONNECTED -> "Reading history: ${hub.historyFile ?: "history.lua"}"
-                SourceState.NOT_FOUND -> "No history.lua here. Choose the koreader folder itself."
-                SourceState.PERMISSION_REQUIRED -> "Access was lost. Choose the folder again."
-                SourceState.SCANNING -> "Checking…"
-                SourceState.NOT_CONNECTED -> "Used for recent books on Home."
-            },
-            color = ink, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
-        )
-        HeaderButton(if (hub.koreaderFolder == null) "Choose KOReader folder" else "Change folder", ink, onChooseKoreader)
-
-        Spacer(Modifier.height(28.dp))
-        Section("Book folders", ink)
-        if (trees.isEmpty()) {
-            Text("None yet.", color = ink, fontSize = 16.sp, modifier = Modifier.padding(bottom = 10.dp))
-        }
-        trees.forEach { t ->
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(SafScanner.displayName(t), color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f))
-                HeaderButton("Remove", ink) { onRemoveBooks(t) }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            HeaderButton("Add folder", ink, onAddBooks)
-            if (trees.isNotEmpty() || hub.fileAccess) HeaderButton("Rescan", ink, onRescan)
-        }
-        Text(
-            when (hub.booksState) {
-                SourceState.SCANNING -> "Scanning… new books appear as they are found."
-                SourceState.PERMISSION_REQUIRED -> "Access to a folder was lost. Remove it and add it again."
-                else -> buildString {
-                    append("${hub.bookCount} books")
-                    if (hub.lastScan > 0) append(" · last scan ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(hub.lastScan))}")
-                }
-            },
-            color = ink, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp)
-        )
-
-        Spacer(Modifier.height(28.dp))
-        Text(
-            "Pocket OS only reads these folders. It never changes your books or KOReader's files.",
-            color = ink, fontSize = 13.sp
-        )
-    }
-}
-
-@Composable
-private fun Section(title: String, ink: Color) {
-    Text(title.uppercase(), color = ink, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-        letterSpacing = 1.5.sp, modifier = Modifier.padding(bottom = 6.dp))
-}

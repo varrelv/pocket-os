@@ -376,7 +376,7 @@ class HomeFragmentCompose : Fragment() {
                                     },
                                     onSwipeRight = {
                                         try {
-                                            GestureHelper.handleSwipeRight(requireContext(), this@HomeFragmentCompose, viewModel, prefs)
+                                            pocketSwipeRight()
                                         } catch (_: Exception) {}
                                     },
                                     disableSwipeGestures = focusZone.value == com.github.gezimos.inkos.ui.compose.FocusZone.MEDIA_WIDGET,
@@ -426,7 +426,7 @@ class HomeFragmentCompose : Fragment() {
                                 pocketSwipeLeft()
                             },
                             onSwipeRight = {
-                                GestureHelper.handleSwipeRight(requireContext(), this@HomeFragmentCompose, viewModel, prefs)
+                                pocketSwipeRight()
                             },
                             onSwipeUp = if (prefs.swipeUpAction != Action.Disabled) {
                                 {
@@ -467,7 +467,7 @@ class HomeFragmentCompose : Fragment() {
                                 paper = com.github.gezimos.inkos.style.Theme.colors.background,
                                 showStatusBar = prefs.showStatusBar,
                                 showNavigationBar = prefs.showNavigationBar,
-                                onOpenLauncherSettings = { navigateToInkOSSettings() }
+                                onOpenLauncherSettings = { com.github.gezimos.inkos.pocket.settings.PocketSettingsActivity.start(requireContext()) }
                             )
                         } else
                         HomeUI(
@@ -578,6 +578,15 @@ class HomeFragmentCompose : Fragment() {
         }
     }
 
+    /** Pocket OS: swipe right opens Reading Insights; stock inkOS behaviour otherwise. */
+    private fun pocketSwipeRight() {
+        if (com.github.gezimos.inkos.BuildConfig.POCKET_HOME) {
+            com.github.gezimos.inkos.pocket.insights.PocketInsightsActivity.start(requireContext())
+        } else {
+            GestureHelper.handleSwipeRight(requireContext(), this@HomeFragmentCompose, viewModel, prefs)
+        }
+    }
+
     /** Pocket OS: swipe left opens My Library; stock inkOS behaviour otherwise. */
     private fun pocketSwipeLeft() {
         if (com.github.gezimos.inkos.BuildConfig.POCKET_HOME) {
@@ -620,6 +629,22 @@ class HomeFragmentCompose : Fragment() {
         val act = activity as? com.github.gezimos.inkos.MainActivity ?: return
         act.fragmentKeyHandler = object : com.github.gezimos.inkos.MainActivity.FragmentKeyHandler {
             override fun handleKeyEvent(keyCode: Int, event: KeyEvent): Boolean {
+                if (com.github.gezimos.inkos.BuildConfig.POCKET_HOME &&
+                    com.github.gezimos.inkos.pocket.PocketPrefs.bool(requireContext(), "page_keys_carousel", true)
+                ) {
+                    // S4 page-turn buttons move the Home carousel.
+                    val step = when (keyCode) {
+                        KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN,
+                        KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT -> 1
+                        KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP,
+                        KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> -1
+                        else -> 0
+                    }
+                    if (step != 0) {
+                        com.github.gezimos.inkos.pocket.PocketCarousel.steps.tryEmit(step)
+                        return true
+                    }
+                }
                 try {
                     val mapped = KeyMapperHelper.mapHomeKey(prefs, keyCode, event)
                     when (mapped) {
@@ -657,7 +682,7 @@ class HomeFragmentCompose : Fragment() {
                             return true
                         }
                         KeyMapperHelper.HomeKeyAction.SwipeRight -> {
-                            GestureHelper.handleSwipeRight(requireContext(), this@HomeFragmentCompose, viewModel, prefs)
+                            pocketSwipeRight()
                             return true
                         }
                         KeyMapperHelper.HomeKeyAction.LongPressSelected -> {

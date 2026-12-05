@@ -368,10 +368,33 @@ class MainActivity : AppCompatActivity() {
                 return
             }
         }
+        if (BuildConfig.POCKET_HOME && intent.action == "android.intent.action.ASSIST") {
+            // Pocket OS: long-press Home (assist gesture) always returns to Pocket Home.
+            lastHomePressAt = 0L
+            backToHomeScreen()
+            return
+        }
         if (intent.action == Intent.ACTION_MAIN) {
+            if (BuildConfig.POCKET_HOME && intent.hasCategory(Intent.CATEGORY_HOME) &&
+                com.github.gezimos.inkos.pocket.PocketPrefs.bool(this, "home_double_drawer", true)
+            ) {
+                val now = android.os.SystemClock.uptimeMillis()
+                val isDouble = now - lastHomePressAt <= com.github.gezimos.inkos.pocket.PocketPrefs.S4.DOUBLE_PRESS_MS
+                // A double press consumes both presses, so a third press starts a new sequence.
+                lastHomePressAt = if (isDouble) 0L else now
+                if (isDouble) {
+                    try {
+                        navController.popBackStack(R.id.mainFragment, false)
+                        navController.navigate(R.id.appListFragment)
+                    } catch (_: Exception) {}
+                    return
+                }
+            }
             backToHomeScreen()
         }
     }
+
+    private var lastHomePressAt = 0L
 
     private fun navigateToSimpleTray() {
         if (!::navController.isInitialized) return
@@ -512,6 +535,10 @@ class MainActivity : AppCompatActivity() {
 
         navController = this.findNavController(R.id.nav_host_fragment)
 
+        if (BuildConfig.POCKET_HOME) {
+            // S4 product defaults (applied once, never over a user's own choices); skips inkOS onboarding.
+            com.github.gezimos.inkos.pocket.PocketPrefs.applyDefaultsOnce(this)
+        }
         if (prefs.firstOpen) {
             if (com.github.gezimos.inkos.helper.device.DeviceHelper.isEinkDevice()) {
                 prefs.appTheme = Constants.Theme.Light

@@ -75,6 +75,9 @@ object PocketStore {
     val library: StateFlow<List<LibraryBook>> = _library.asStateFlow()
     private val _recent = MutableStateFlow<List<RecentBook>>(emptyList())
     val recent: StateFlow<List<RecentBook>> = _recent.asStateFlow()
+    private val _lastRead = MutableStateFlow<Map<String, Long>>(emptyMap())
+    /** Library book uri → last time KOReader opened it (unix seconds), from history.lua. */
+    val lastRead: StateFlow<Map<String, Long>> = _lastRead.asStateFlow()
     private val _status = MutableStateFlow(HubStatus())
     val status: StateFlow<HubStatus> = _status.asStateFlow()
 
@@ -246,10 +249,16 @@ object PocketStore {
         var anyAccessible = roots.isNotEmpty()
         val entries = ArrayList<DocEntry>()
         for (r in roots) entries += FileScanner.walk(r, maxDepth = 7) { it.name.endsWith(".epub", true) }
+        val unavailablePrefixes = ArrayList<String>()
         for (t in trees) {
-            if (!SafScanner.hasPermission(ctx, t)) continue
+            if (!SafScanner.hasPermission(ctx, t)) { unavailablePrefixes += t.toString(); continue }
             anyAccessible = true
             entries += SafScanner.walk(ctx, t, maxDepth = 6) { it.name.endsWith(".epub", true) }
+        }
+        if (!anyAccessible && old.isNotEmpty()) {
+            // No source reachable right now: keep the cached library instead of emptying it.
+            _status.value = _status.value.copy(booksState = SourceState.PERMISSION_REQUIRED)
+            return
         }
         // Same book reachable twice (all-files + a picked folder): keep the first (direct file) copy.
         val unique = entries.distinctBy { it.uri }.distinctBy { it.name.lowercase() + "|" + it.size }
@@ -266,6 +275,11 @@ object PocketStore {
                 // Publish progressively so a first scan shows books as they are found.
                 if (found.size % 10 == 0) _library.value = found.sortedBy { it.displayTitle.lowercase() }
             }
+        }
+        // Keep cached books from a source that is temporarily unavailable.
+        if (unavailablePrefixes.isNotEmpty()) {
+            val have = found.mapTo(HashSet()) { it.uri }
+            old.values.filter { b -> b.uri !in have && unavailablePrefixes.any { b.uri.startsWith(it) } }.forEach { found += it }
         }
         // Remove covers of books that disappeared.
         val keep = found.mapNotNull { it.coverFile }.toSet()
@@ -296,6 +310,9 @@ object PocketStore {
 
     private fun publishRecent() {
         _recent.value = historyEntries.take(RECENT_LIMIT).map { (p, t) -> RecentBook(p, t, match(p)) }
+        val lr = LinkedHashMap<String, Long>()
+        for ((p, t) in historyEntries.take(500)) match(p)?.let { lr.putIfAbsent(it.uri, t) }
+        _lastRead.value = lr
     }
 
     private fun hash(s: String): String =

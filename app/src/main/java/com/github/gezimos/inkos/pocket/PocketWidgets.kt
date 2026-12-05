@@ -67,15 +67,17 @@ fun BookCover(
             }?.also { CoverCache.put(coverFile, it) }
         }
     }
+    // Real covers can go frameless; the typographic fallback always keeps a thin frame.
+    val frame = if (img == null && border < 1.5.dp) 1.5.dp else border
     Box(
         modifier = modifier
             .background(paper)
-            .border(border, ink, RoundedCornerShape(2.dp)),
+            .then(if (frame > 0.dp) Modifier.border(frame, ink, RoundedCornerShape(2.dp)) else Modifier),
         contentAlignment = Alignment.Center
     ) {
         val bmp = img
         if (bmp != null) {
-            Image(bmp, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().padding(border))
+            Image(bmp, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().padding(frame))
         } else {
             Text(
                 title,
