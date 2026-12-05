@@ -1,10 +1,7 @@
 name: Build APK
 
+# Upstream inkOS workflow. Pocket OS builds use pocket-apk.yml; this one runs only on demand.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 jobs:

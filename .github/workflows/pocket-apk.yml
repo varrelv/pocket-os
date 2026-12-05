@@ -1,0 +1,86 @@
+name: Pocket OS APK
+
+# Repeatable APK build for sideloading on the XTEINK S4.
+# Every push to main (or a manual run) builds a signed release APK and publishes it
+# as a pre-release named "Pocket OS build N", plus a workflow artifact.
+# Signing uses one fixed key from repository secrets so each new APK installs as an update.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare signing key
+        env:
+          KS: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          K_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          K_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          KSF="$RUNNER_TEMP/release.keystore"
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 --decode > "$KSF"
+            echo "KEY_MODE=stable" >> "$GITHUB_ENV"
+          else
+            # Fallback so the build still produces an installable APK.
+            # A one-off key changes every run: such APKs cannot update each other.
+            echo "::warning::No signing secrets set. Using a temporary key; this APK will not install as an update over other builds."
+            KS_PASS=$(openssl rand -hex 16); K_PASS=$KS_PASS; K_ALIAS=temp
+            keytool -genkeypair -keystore "$KSF" -storetype PKCS12 -alias temp -keyalg RSA -keysize 2048 \
+              -validity 3650 -storepass "$KS_PASS" -keypass "$K_PASS" -dname "CN=Pocket OS temporary"
+            echo "KEY_MODE=temporary" >> "$GITHUB_ENV"
+          fi
+          echo "::add-mask::$KS_PASS"
+          { echo "KEYSTORE_FILE=$KSF"; echo "KEYSTORE_PASSWORD=$KS_PASS"; echo "KEY_ALIAS=$K_ALIAS"; echo "KEY_PASSWORD=$K_PASS"; } >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Verify signature and collect APK
+        id: apk
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK"
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package:|application-label:|sdkVersion|native-code" || true
+          mkdir -p out
+          cp "$APK" "out/pocket-os-build-${{ github.run_number }}-${KEY_MODE}-key.apk"
+          sha256sum out/*.apk | tee out/SHA256.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pocket-os-build-${{ github.run_number }}
+          path: out/*
+
+      - name: Publish pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: pocket-build-${{ github.run_number }}
+          name: Pocket OS build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          body: |
+            Automatic build from ${{ github.sha }}. Signing key: ${{ env.KEY_MODE }}.
+            Install: copy the APK to the device with the wireless transfer app, open it, allow installs from that source.
+          files: |
+            out/*.apk
+            out/SHA256.txt
+      - name: Clean up keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
