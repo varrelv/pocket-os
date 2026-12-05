@@ -42,7 +42,10 @@ class ActionService : AccessibilityService() {
         return performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null || !com.github.gezimos.inkos.BuildConfig.POCKET_HOME) return
+        try { com.github.gezimos.inkos.pocket.system.SystemGuard.onAccessibilityEvent(this, event) } catch (_: Exception) {}
+    }
     override fun onInterrupt() {}
 
     companion object {

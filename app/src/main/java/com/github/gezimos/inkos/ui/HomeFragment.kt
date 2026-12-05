@@ -436,7 +436,14 @@ class HomeFragmentCompose : Fragment() {
                                 }
                             } else null,
                             onSwipeDown = if (com.github.gezimos.inkos.BuildConfig.POCKET_HOME) {
-                                { com.github.gezimos.inkos.pocket.quick.PocketQuickActivity.start(requireContext()) }
+                                {
+                                    // If Android's shade took the gesture, Home has lost window focus: don't open
+                                    // the Pocket dashboard as well.
+                                    val act = activity
+                                    if (act != null && act.hasWindowFocus() && com.github.gezimos.inkos.pocket.system.SystemGuard.homeSwipeAllowed()) {
+                                        com.github.gezimos.inkos.pocket.quick.PocketQuickActivity.start(requireContext())
+                                    }
+                                }
                             } else if (prefs.swipeDownAction != Action.Disabled) {
                                 {
                                     try { GestureHelper.handleSwipeDown(requireContext(), this@HomeFragmentCompose, viewModel, prefs) } catch (_: Exception) {}
@@ -451,7 +458,9 @@ class HomeFragmentCompose : Fragment() {
                                 dpadMode.value = false
                                 focusZone.value = com.github.gezimos.inkos.ui.compose.FocusZone.APPS
                             } catch (_: Exception) {} },
-                            useShortSwipeForActions = fullRenderState.totalPages <= 1
+                            useShortSwipeForActions = fullRenderState.totalPages <= 1,
+                            topEdgeGuardPx = if (com.github.gezimos.inkos.BuildConfig.POCKET_HOME)
+                                com.github.gezimos.inkos.pocket.system.SystemGuard.topEdgeGuardPx(requireContext()) else 0f
                         )
                         .pointerInput(Unit) {
                             detectTransformGestures { _, _, zoom, _ ->

@@ -55,7 +55,7 @@ fun BookCover(
     ink: Color,
     paper: Color,
     modifier: Modifier = Modifier,
-    border: Dp = 2.dp,
+    @Suppress("UNUSED_PARAMETER") border: Dp = 1.dp, // legacy: every cover now uses the shared outline
     titleSize: TextUnit = 16.sp
 ) {
     val ctx = LocalContext.current
@@ -71,14 +71,17 @@ fun BookCover(
             }
         }
         val bmp = img
-        // Real covers can go frameless; the typographic fallback always keeps a thin frame.
-        val frame = if (bmp == null && border < 1.5.dp) 1.5.dp else border
+        // One shared cover outline (PocketTokens): a hairline that keeps white covers distinct from the page
+        // without framing dark ones. The typographic fallback gets a slightly firmer line.
+        val shape = RoundedCornerShape(PocketTokens.coverRadius)
+        val line = if (bmp != null) PocketTokens.hairline else PocketTokens.outline
+        val lineColor = if (bmp != null) PocketTokens.coverLine(ink) else ink
         Box(
-            Modifier.fillMaxSize().then(if (frame > 0.dp) Modifier.border(frame, ink, RoundedCornerShape(2.dp)) else Modifier),
+            Modifier.fillMaxSize().border(line, lineColor, shape),
             contentAlignment = Alignment.Center
         ) {
             if (bmp != null) {
-                Image(bmp, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().padding(frame))
+                Image(bmp, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
                 Text(
                     title,

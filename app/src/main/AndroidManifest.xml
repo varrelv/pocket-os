@@ -30,6 +30,8 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- Pocket OS Focus: one notification when a session ends (runtime permission only on Android 13+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Pocket OS Data Hub: read KOReader history and EPUBs anywhere on storage (read-only use) -->
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
@@ -118,6 +120,41 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/AppTheme" />
+
+        <activity
+            android:name="com.github.gezimos.inkos.pocket.productivity.ProductivityHubActivity"
+            android:configChanges="uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
+
+        <activity
+            android:name="com.github.gezimos.inkos.pocket.productivity.ChecklistActivity"
+            android:configChanges="uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/AppTheme" />
+
+        <activity
+            android:name="com.github.gezimos.inkos.pocket.productivity.NotesActivity"
+            android:configChanges="uiMode|keyboard|keyboardHidden"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/AppTheme" />
+
+        <activity
+            android:name="com.github.gezimos.inkos.pocket.focus.FocusActivity"
+            android:configChanges="uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/AppTheme" />
+
+        <receiver
+            android:name="com.github.gezimos.inkos.pocket.focus.FocusAlarmReceiver"
+            android:exported="false" />
 
         <activity
             android:name="com.github.gezimos.inkos.pocket.PocketLibraryActivity"

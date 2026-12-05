@@ -1,5 +1,13 @@
 package com.github.gezimos.inkos.pocket.insights
 
+import com.github.gezimos.inkos.pocket.growth.DayActivity
+import com.github.gezimos.inkos.pocket.growth.GrowthData
+import com.github.gezimos.inkos.pocket.growth.GrowthGlyph
+import com.github.gezimos.inkos.pocket.growth.GrowthKind
+import com.github.gezimos.inkos.pocket.growth.GrowthPanel
+import com.github.gezimos.inkos.pocket.growth.GrowthRules
+import com.github.gezimos.inkos.pocket.growth.GrowthTheme
+
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -74,7 +82,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 /**
- * Reading Insights: exactly four sections (Today, Stats, Calendar, Books) from KOReader's own
+ * Reading Insights: Today, Stats, Calendar, Books and Growth (Reading gamification), from KOReader's own
  * Reading statistics. Unavailable numbers are shown as unavailable, never guessed.
  * Navigation: ‹ section name ›, or swipe. Swipe from the left edge / Back returns Home.
  */
@@ -130,7 +138,7 @@ class PocketInsightsActivity : com.github.gezimos.inkos.pocket.PocketActivity() 
     }
 }
 
-private val SECTIONS = listOf("Today", "Stats", "Calendar", "Books")
+private val SECTIONS = listOf("Today", "Stats", "Calendar", "Books", "Growth")
 
 @Composable
 private fun InsightsScreen(ink: Color, paper: Color, reloadKey: Int, keySteps: Int, keyDir: () -> Int) {
@@ -178,7 +186,8 @@ private fun InsightsScreen(ink: Color, paper: Color, reloadKey: Int, keySteps: I
                     0 -> TodaySection(s.data, ink)
                     1 -> StatsSection(s.data, ink)
                     2 -> CalendarSection(s.data, ink, paper)
-                    else -> BooksSection(s.data, ink, paper)
+                    3 -> BooksSection(s.data, ink, paper)
+                    else -> GrowthSection(s.data, ink, paper)
                 }
             }
         }
@@ -253,18 +262,13 @@ private fun StatsSection(data: InsightsData, ink: Color) {
     }
 }
 
-/** Four grayscale levels: none, light (<15 min), medium (<45 min), heavy (45 min+). */
-private fun level(seconds: Long) = when {
-    seconds <= 0 -> 0
-    seconds < 15 * 60 -> 1
-    seconds < 45 * 60 -> 2
-    else -> 3
-}
 
 @Composable
 private fun CalendarSection(data: InsightsData, ink: Color, paper: Color) {
     val type = LocalPocketType.current
     val cfg = rememberPocketConfig()
+    val ctx = LocalContext.current
+    val theme = remember(cfg) { GrowthTheme.selected(ctx) }
     val today = LocalDate.now()
     var month by remember { mutableStateOf(YearMonth.from(today)) }
     var selected by remember { mutableStateOf(today) }
@@ -290,19 +294,18 @@ private fun CalendarSection(data: InsightsData, ink: Color, paper: Color) {
                     val date = week.getOrNull(i)
                     Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp), contentAlignment = Alignment.Center) {
                         if (date != null) {
-                            val lv = level(data.days[date]?.seconds ?: 0)
-                            val fill = when (lv) { 0 -> paper; 1 -> ink.copy(alpha = 0.22f); 2 -> ink.copy(alpha = 0.55f); else -> ink }
-                            val textColor = if (lv >= 2) paper else ink
+                            val lv = GrowthRules.level(GrowthKind.READING, data.days[date]?.let { DayActivity((it.seconds / 60).toInt()) })
                             Box(
                                 Modifier.fillMaxSize()
-                                    .background(fill, RoundedCornerShape(4.dp))
-                                    .then(if (date == selected) Modifier.border(3.dp, ink, RoundedCornerShape(4.dp)) else Modifier)
+                                    .then(if (date == selected) Modifier.border(2.dp, ink, RoundedCornerShape(4.dp)) else Modifier)
                                     .clickable { selected = date },
-                                contentAlignment = Alignment.Center
+                                contentAlignment = Alignment.TopCenter
                             ) {
-                                Text("${date.dayOfMonth}", color = textColor, fontSize = type.label,
+                                Text("${date.dayOfMonth}", color = ink, fontSize = type.caption,
                                     fontWeight = if (date == today) FontWeight.Black else FontWeight.Medium,
-                                    textDecoration = if (date == today) androidx.compose.ui.text.style.TextDecoration.Underline else null)
+                                    textDecoration = if (date == today) androidx.compose.ui.text.style.TextDecoration.Underline else null,
+                                    modifier = Modifier.padding(top = 1.dp))
+                                GrowthGlyph(theme, lv, ink, paper, Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(18.dp))
                             }
                         }
                     }
@@ -310,11 +313,10 @@ private fun CalendarSection(data: InsightsData, ink: Color, paper: Color) {
             }
         }
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Less", color = ink, fontSize = type.caption)
-            listOf(0f, 0.22f, 0.55f, 1f).forEach { a ->
-                Box(Modifier.padding(horizontal = 3.dp).size(14.dp).border(1.dp, ink, RoundedCornerShape(2.dp)).background(if (a == 0f) paper else ink.copy(alpha = a), RoundedCornerShape(2.dp)))
+            listOf(1 to "under 30 min", 2 to "30–60", 3 to "1 h+").forEach { (lv, label) ->
+                GrowthGlyph(theme, lv, ink, paper, Modifier.size(18.dp))
+                Text(label, color = ink, fontSize = type.caption, modifier = Modifier.padding(start = 2.dp, end = 10.dp))
             }
-            Text("More", color = ink, fontSize = type.caption)
         }
         // Selected-day details
         val d = data.days[selected]
@@ -392,5 +394,16 @@ private fun relative(unixSeconds: Long): String {
         days == 1L -> "yesterday"
         days < 7 -> "$days days ago"
         else -> d.format(DateTimeFormatter.ofPattern("d MMM yyyy"))
+    }
+}
+
+@Composable
+private fun GrowthSection(data: InsightsData, ink: Color, paper: Color) {
+    val ctx = LocalContext.current
+    val cfg = rememberPocketConfig()
+    val theme = remember(cfg) { GrowthTheme.selected(ctx) }
+    val g = remember(data) { GrowthData.readingState(data) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 4.dp, bottom = 16.dp)) {
+        GrowthPanel(g, theme, ink, paper)
     }
 }

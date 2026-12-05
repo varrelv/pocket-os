@@ -54,6 +54,7 @@ import androidx.core.graphics.drawable.toBitmap
 import com.github.gezimos.inkos.pocket.LocalPocketType
 import com.github.gezimos.inkos.pocket.PocketActivity
 import com.github.gezimos.inkos.pocket.PocketDock
+import com.github.gezimos.inkos.pocket.PocketStatusRow
 import com.github.gezimos.inkos.pocket.ProvidePocketType
 import com.github.gezimos.inkos.style.InkOSTheme
 import com.github.gezimos.inkos.style.Theme
@@ -62,7 +63,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Pocket OS App Drawer: every launchable app (system apps included), A–Z, drawn with the same tile as the
- * Home shortcuts (outlined rounded square + label). No title; the native status bar stays visible.
+ * Home shortcuts (outlined rounded square + label). No title. A Pocket status row (Wi-Fi left, clock centre,
+ * battery right, all read from Android) replaces the native status bar here, whose layout an app cannot change.
  * Page buttons scroll a screen at a time. Long-press a tile for App info.
  * Discovery reuses PocketDock.launchableApps (PackageManager ACTION_MAIN/LAUNCHER).
  */
@@ -79,6 +81,7 @@ class PocketDrawerActivity : PocketActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hideNativeStatusBar()
         setContent { InkOSTheme { ProvidePocketType { DrawerScreen(Theme.colors.text, Theme.colors.background, pageSteps.intValue) { pageDir } } } }
     }
 
@@ -93,6 +96,14 @@ class PocketDrawerActivity : PocketActivity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun hideNativeStatusBar() {
+        try {
+            val c = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            c.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        } catch (_: Exception) {}
     }
 
     override fun onStop() {
@@ -122,7 +133,9 @@ private fun DrawerScreen(ink: Color, paper: Color, pageSteps: Int, pageDir: () -
     val grid = rememberLazyGridState()
     LaunchedEffect(pageSteps) { if (pageSteps > 0) page(grid, pageDir()) }
 
-    Box(Modifier.fillMaxSize().background(paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    Column(Modifier.fillMaxSize().background(paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    PocketStatusRow(ink, paper, Modifier.padding(top = 4.dp))
+    Box(Modifier.fillMaxSize()) {
         if (apps.isEmpty()) {
             Text("Loading apps…", color = ink, fontSize = type.body, modifier = Modifier.align(Alignment.Center))
         }
@@ -163,6 +176,7 @@ private fun DrawerScreen(ink: Color, paper: Color, pageSteps: Int, pageDir: () -
                 }
             }
         }
+    }
     }
 
     info?.let { app ->

@@ -35,12 +35,12 @@ import kotlin.math.roundToInt
  *  6. Error-diffusion to the panel's 16 grey levels with damped error, so gradients don't band and small type stays clean.
  */
 object EinkImages {
-    private const val PIPELINE_VERSION = 1
+    private const val PIPELINE_VERSION = 2
     private const val LEVELS = 16
 
     enum class Preset(val label: String, val gamma: Float, val lift: Float, val stretch: Float, val sharpen: Float, val diffusion: Float) {
-        STANDARD("Standard", 0.82f, 0.04f, 0.70f, 0.35f, 0.70f),
-        LIGHT("Light", 0.68f, 0.08f, 0.60f, 0.30f, 0.65f),
+        STANDARD("Standard", 0.74f, 0.06f, 0.62f, 0.35f, 0.65f),
+        LIGHT("Light", 0.62f, 0.10f, 0.55f, 0.30f, 0.60f),
         HIGH_DETAIL("High Detail", 0.86f, 0.03f, 0.85f, 0.70f, 0.85f)
     }
 
@@ -63,7 +63,7 @@ object EinkImages {
         @Synchronized fun clear() = map.clear()
     }
 
-    fun memoryKey(src: String, widthPx: Int, preset: Preset) = "$src|${bucket(widthPx)}|${preset.name}"
+    fun memoryKey(src: String, widthPx: Int, preset: Preset) = "$src|${File(src).lastModified()}|${bucket(widthPx)}|${preset.name}"
     fun fromMemory(src: String, widthPx: Int, preset: Preset): Bitmap? = Mem.get(memoryKey(src, widthPx, preset))
 
     /** Returns the optimized cover for [src] at about [widthPx] wide. Call off the main thread. */

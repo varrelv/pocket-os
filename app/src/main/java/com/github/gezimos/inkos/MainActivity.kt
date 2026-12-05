@@ -714,6 +714,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (BuildConfig.POCKET_HOME) com.github.gezimos.inkos.pocket.system.SystemGuard.onHomeFocus(hasFocus)
 
         if (hasFocus) {
             val fragment = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)

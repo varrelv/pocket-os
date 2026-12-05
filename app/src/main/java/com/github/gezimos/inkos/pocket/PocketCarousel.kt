@@ -17,6 +17,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -45,7 +46,10 @@ private val SCALE = floatArrayOf(1f, 0.78f, 0.62f, 0.52f)
 private val SHIFT = floatArrayOf(0f, 0.50f, 0.82f, 1.04f)
 
 /** One carousel entry: a recently read book, or a recently added one used to fill empty slots. */
-data class CarouselBook(val title: String, val author: String?, val coverFile: String?, val recent: RecentBook?, val book: LibraryBook?)
+data class CarouselBook(val title: String, val author: String?, val coverFile: String?, val recent: RecentBook?, val book: LibraryBook?) {
+    /** Stable identity: the library record, else the history path. */
+    val key: String get() = book?.uri ?: recent?.path ?: title
+}
 
 object PocketCarousel {
     /** Physical page buttons on Home push steps here (+1 next, -1 previous). */
@@ -91,19 +95,25 @@ fun CoverflowCarousel(
 ) {
     val ctx = LocalContext.current
     val type = LocalPocketType.current
-    var sel by remember { mutableIntStateOf(0) }
+    // Selection is tracked by book identity, not by position, so cover, title and author always come from
+    // the same CarouselBook even when the list is refreshed or reordered.
+    var selKey by remember { mutableStateOf<String?>(null) }
     val n = books.size
     DisposableEffect(Unit) { onDispose { GestureHelper.exclusionHeight = 0f } }
     if (n == 0) return
-    if (sel >= n) sel = 0
-    val current by rememberUpdatedState(n)
+    val sel = books.indexOfFirst { it.key == selKey }.let { if (it < 0) 0 else it }
+    val currentBooks by rememberUpdatedState(books)
 
     fun move(d: Int) {
-        if (current > 1) sel = ((sel + d) % current + current) % current
+        val list = currentBooks
+        val m = list.size
+        if (m <= 1) return
+        val i = list.indexOfFirst { it.key == selKey }.let { if (it < 0) 0 else it }
+        selKey = list[((i + d) % m + m) % m].key
     }
     LaunchedEffect(Unit) { PocketCarousel.steps.collect { move(it) } }
-    // Keep the selection on the current book when the list refreshes.
-    LaunchedEffect(books.firstOrNull()?.title) { sel = 0 }
+    // A new book at the front (just opened in KOReader) becomes the selection.
+    LaunchedEffect(books.firstOrNull()?.key) { selKey = books.firstOrNull()?.key }
 
     val book = books[sel]
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.fillMaxSize()) {
@@ -158,7 +168,6 @@ fun CoverflowCarousel(
                                 cameraDistance = 14f * density
                             }
                             .clickable { move(d) },
-                        border = 2.dp,
                         titleSize = type.label
                     )
                 }
@@ -174,7 +183,6 @@ fun CoverflowCarousel(
                         val lb = book.book
                         if (lb != null) PocketBooks.open(ctx, lb) else if (r != null) PocketBooks.open(ctx, r)
                     },
-                border = 3.dp,
                 titleSize = type.heading
             )
         }

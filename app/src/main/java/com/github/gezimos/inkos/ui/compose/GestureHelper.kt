@@ -6,6 +6,8 @@ import android.view.MotionEvent
 import androidx.core.os.bundleOf
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.ime
@@ -349,7 +351,10 @@ fun Modifier.gestureHelper(
     onVerticalPageMove: ((deltaPages: Int) -> Unit)? = null,
     onAnyTouch: (() -> Unit)? = null,
     scrollPageMoveMultiplier: Float = 3.0f,
-    useShortSwipeForActions: Boolean = false
+    useShortSwipeForActions: Boolean = false,
+    /** Pocket OS: downward swipes that start this close to the top of the window belong to Android's own
+     *  status bar / notification shade gesture, so Home ignores them (no double activation). */
+    topEdgeGuardPx: Float = 0f
 ): Modifier {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -357,6 +362,8 @@ fun Modifier.gestureHelper(
     val velocityThreshold = 80 // Reduced from 100 for faster detection
     
     val lastPageMove = remember { androidx.compose.runtime.mutableStateOf(0L) }
+    val windowTop = remember { floatArrayOf(0f) }
+    val currentTopGuard = androidx.compose.runtime.rememberUpdatedState(topEdgeGuardPx)
     
     val currentOnAnyTouch = androidx.compose.runtime.rememberUpdatedState(onAnyTouch)
     val currentOnDoubleTap = androidx.compose.runtime.rememberUpdatedState(onDoubleTap)
@@ -455,6 +462,9 @@ fun Modifier.gestureHelper(
                         }
                     } else {
                         // Vertical swipe dominates
+                        if (diffY > 0 && currentTopGuard.value > 0f && event1.y + windowTop[0] < currentTopGuard.value) {
+                            return true // started on the system's top edge: leave it to Android only
+                        }
                         val hasAnyLongSwipeCallbacks =
                             currentOnSwipeUp.value != null ||
                             currentOnSwipeDown.value != null ||
@@ -527,7 +537,7 @@ fun Modifier.gestureHelper(
         })
     }
 
-    return this.pointerInput(Unit) {
+    return this.onGloballyPositioned { windowTop[0] = it.positionInWindow().y }.pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             var motionEvent = MotionEvent.obtain(

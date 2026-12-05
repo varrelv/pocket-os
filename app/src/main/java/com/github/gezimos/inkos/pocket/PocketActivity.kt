@@ -63,6 +63,17 @@ abstract class PocketActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    /** Android Settings screens opened from Pocket OS are always allowed (see SystemGuard). */
+    override fun startActivity(intent: android.content.Intent, options: android.os.Bundle?) {
+        val action = intent.action.orEmpty()
+        val pkg = intent.component?.packageName ?: intent.`package`
+        if (action.startsWith("android.settings") || pkg == "com.android.settings" ||
+            (pkg != null && pkg != packageName && pkg == PocketDock.nativeSettings(this)?.component?.packageName)) {
+            com.github.gezimos.inkos.pocket.system.SystemGuard.grantPass(this)
+        }
+        super.startActivity(intent, options)
+    }
+
     override fun finish() {
         super.finish()
         @Suppress("DEPRECATION")

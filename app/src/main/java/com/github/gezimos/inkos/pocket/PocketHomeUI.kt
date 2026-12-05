@@ -30,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -187,7 +189,8 @@ fun PocketHomeUI(
         }
         Spacer(Modifier.height(14.dp))
 
-        // Dock: Reader, Transfer, Files, Settings
+        // Dock: the four Home destinations. Reader → My Library (books open in the default reader, KOReader),
+        // Productivity → Hub, Settings → Pocket OS Settings, Apps → App Drawer. Transfer and Files stay in the drawer.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -195,11 +198,10 @@ fun PocketHomeUI(
                 .padding(bottom = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            // Reader opens My Library; books then open in the device's default reader.
-            DockItem(PocketDock.Slot.READER, Icons.Outlined.MenuBook, ink, paper, { PocketLibraryActivity.start(ctx) }, { pickFor = it })
-            DockItem(PocketDock.Slot.TRANSFER, Icons.Outlined.SwapHoriz, ink, paper, { launch(it) }, { pickFor = it })
-            DockItem(PocketDock.Slot.FILES, Icons.Outlined.Folder, ink, paper, { launch(it) }, { pickFor = it })
-            DockItem(PocketDock.Slot.SETTINGS, Icons.Outlined.Settings, ink, paper, { launch(it) }, { pickFor = it })
+            DockItem("Reader", Icons.Outlined.MenuBook, ink, paper, { PocketLibraryActivity.start(ctx) }, { pickFor = PocketDock.Slot.READER })
+            DockItem("Productivity", Icons.Outlined.CheckCircle, ink, paper, { com.github.gezimos.inkos.pocket.productivity.ProductivityHubActivity.start(ctx) }, null)
+            DockItem("Settings", Icons.Outlined.Settings, ink, paper, { com.github.gezimos.inkos.pocket.settings.PocketSettingsActivity.start(ctx) }, null)
+            DockItem("Apps", Icons.Outlined.Apps, ink, paper, { com.github.gezimos.inkos.pocket.drawer.PocketDrawerActivity.start(ctx) }, null)
         }
     }
 
@@ -209,12 +211,12 @@ fun PocketHomeUI(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DockItem(
-    slot: PocketDock.Slot,
+    label: String,
     icon: ImageVector,
     ink: Color,
     paper: Color,
-    onClick: (PocketDock.Slot) -> Unit,
-    onLongClick: (PocketDock.Slot) -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -222,25 +224,26 @@ private fun DockItem(
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = { onClick(slot) },
-                onLongClick = { onLongClick(slot) }
+                onClick = onClick,
+                onLongClick = onLongClick
             )
             .padding(4.dp)
     ) {
         Box(
             modifier = Modifier
                 .size(56.dp)
-                .border(2.dp, ink, RoundedCornerShape(12.dp))
+                .border(PocketTokens.outline, ink, RoundedCornerShape(12.dp))
                 .background(paper, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = slot.label, tint = ink, modifier = Modifier.size(30.dp))
+            Icon(icon, contentDescription = label, tint = ink, modifier = Modifier.size(28.dp))
         }
         Text(
-            slot.label,
+            label,
             color = ink,
             fontSize = LocalPocketType.current.label,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
             modifier = Modifier.padding(top = 4.dp)
         )
     }

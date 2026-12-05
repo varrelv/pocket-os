@@ -16,6 +16,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -106,7 +109,8 @@ class PocketSettingsActivity : com.github.gezimos.inkos.pocket.PocketActivity() 
 
 private val SECTIONS = listOf(
     "Display & Typography", "Home Screen", "Book Carousel", "My Library", "Reading Insights",
-    "App Drawer", "Gestures & Navigation", "Device & Connectivity", "Data & Diagnostics", "About & Recovery"
+    "Productivity", "Growth Theme", "App Drawer", "Gestures & Navigation", "System Interface",
+    "Device & Connectivity", "Data & Diagnostics", "About & Recovery"
 )
 
 @Composable
@@ -215,8 +219,8 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
     fun edit(change: Prefs.() -> Unit) { prefs.change(); inkRev++ }
     fun put(k: String, v: Any) = PocketPrefs.put(ctx, k, v)
 
-    when (section) {
-        0 -> { // Display & Typography
+    when (SECTIONS[section]) {
+        "Display & Typography" -> {
             Choice("Text size", cfg.textScale, PocketPrefs.TextScale.entries.toList(), { it.label }, ink,
                 "Standard is calibrated for the S4 screen.") { put("text_scale", it.name) }
             Choice("Theme", prefs.appTheme, listOf(Constants.Theme.Light, Constants.Theme.Dark), { it.name }, ink,
@@ -230,7 +234,7 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
             }
             Note("Pocket OS styles only its own screens. It never changes Android's display size (DPI), resolution or font scale, so other apps look exactly as they do with the stock launcher.", ink)
         }
-        1 -> { // Home Screen
+        "Home Screen" -> {
             Toggle("Clock", cfg.showClock, ink) { put("home_clock", it) }
             Choice("Clock format", cfg.clockFormat, PocketPrefs.ClockFormat.entries.toList(), { it.label }, ink) { put("clock_format", it.name) }
             Toggle("Date", cfg.showDate, ink) { put("home_date", it) }
@@ -239,7 +243,8 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
             Toggle("Book carousel", cfg.carouselEnabled, ink) { put("carousel", it) }
             ValueRow("Wallpaper & sleep screen", "›", ink, com.github.gezimos.inkos.pocket.wallpaper.PocketWallpaper.mode(ctx).label) { openSub("wallpaper") }
             Header("Shortcuts", ink)
-            Note("Reader opens My Library. Long-press a shortcut to change its app.", ink)
+            Note("Home shows Reader (My Library), Productivity, Settings and Apps. Transfer and Files are in the App Drawer. " +
+                "Below: the apps Pocket OS uses for the reader fallback and other links.", ink)
             var pick by remember { mutableStateOf<PocketDock.Slot?>(null) }
             var dockRev by remember { mutableIntStateOf(0) }
             PocketDock.Slot.entries.forEach { slot ->
@@ -248,7 +253,7 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
             }
             pick?.let { s -> AppPickerDialog(s, ink, paper, onDismiss = { pick = null; dockRev++ }) }
         }
-        2 -> { // Book Carousel
+        "Book Carousel" -> {
             Toggle("Show carousel", cfg.carouselEnabled, ink) { put("carousel", it) }
             Choice("Books shown", cfg.carouselCount, listOf(3, 5, 7), { "$it" }, ink, "Fewer appear if fewer books are available.") { put("carousel_count", it) }
             Choice("Cover size", cfg.carouselLarge, listOf(false, true), { if (it) "Large" else "Standard" }, ink) { put("carousel_large", it) }
@@ -256,13 +261,13 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
             Toggle("Author", cfg.carouselAuthor, ink) { put("carousel_author", it) }
             Note("Order: the book you're reading, other recent books, then recently added books.", ink)
         }
-        3 -> { // My Library
+        "My Library" -> {
             Choice("Default view", cfg.libraryView, PocketPrefs.LibraryView.entries.toList(), { if (it == PocketPrefs.LibraryView.GALLERY) "Gallery" else "List" }, ink) { put("library_view", it.name) }
             Choice("Sort by", cfg.librarySort, PocketPrefs.LibrarySort.entries.toList(), { it.label }, ink) { put("library_sort", it.name) }
             Toggle("Author in list view", cfg.libraryAuthor, ink) { put("library_author", it) }
             ValueRow("Manage Sources", "›", ink, "File access, KOReader folder, book folders, rescan", onClick = openSources)
         }
-        4 -> { // Reading Insights
+        "Reading Insights" -> {
             Choice("Daily goal", cfg.goalMinutes, listOf(0, 15, 30, 45, 60), { if (it == 0) "Off" else "$it min" }, ink) { put("goal_minutes", it) }
             Choice("Week starts on", cfg.weekStartsMonday, listOf(true, false), { if (it) "Monday" else "Sunday" }, ink) { put("week_monday", it) }
             val db = remember(resumeTick) { if (PocketAccess.hasAllFiles(ctx)) KoStats.findDatabase()?.absolutePath else null }
@@ -272,7 +277,35 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
             }
             Note("Insights only shows what KOReader recorded. Missing values are shown as unavailable.", ink)
         }
-        5 -> { // App Drawer
+        "Productivity" -> {
+            val module = remember(cfg) { com.github.gezimos.inkos.pocket.quick.DashModule.selected(ctx) }
+            Choice("Swipe-down module", module, com.github.gezimos.inkos.pocket.quick.DashModule.entries.toList(), { it.label }, ink,
+                "The dashboard shows Quick Controls and exactly one of these.") { put("dash_module", it.name) }
+            val cRev by com.github.gezimos.inkos.pocket.db.ChecklistRepo.rev.collectAsState()
+            val dashList = remember(cRev, cfg) { com.github.gezimos.inkos.pocket.productivity.dashboardList(ctx) }
+            val lists = remember(cRev) { com.github.gezimos.inkos.pocket.db.ChecklistRepo.lists(ctx) }
+            if (dashList != null) Choice("Checklist on dashboard", dashList, lists, { it.name }, ink) { put("dash_list", it.id.toString()) }
+            ValueRow("Note on dashboard", null, ink, "Open a note › ⋮ › Show on dashboard. Default: the latest pinned or edited note.")
+            Header("Focus timer", ink)
+            Choice("Focus", PocketPrefs.int(ctx, "focus_min", 25), listOf(15, 20, 25, 30, 45, 50, 60, 90), { "$it min" }, ink) { put("focus_min", it) }
+            Choice("Short break", PocketPrefs.int(ctx, "short_break_min", 5), listOf(3, 5, 10), { "$it min" }, ink) { put("short_break_min", it) }
+            Choice("Long break", PocketPrefs.int(ctx, "long_break_min", 15), listOf(10, 15, 20, 30), { "$it min" }, ink,
+                "Comes after every fourth completed focus session.") { put("long_break_min", it) }
+            Header("Apps", ink)
+            ValueRow("Productivity Hub", "›", ink) { com.github.gezimos.inkos.pocket.productivity.ProductivityHubActivity.start(ctx) }
+            ValueRow("Clear completed tasks", "›", ink, "In every list.") {
+                com.github.gezimos.inkos.pocket.db.ChecklistRepo.clearDone(ctx); toast(ctx, "Completed tasks cleared.")
+            }
+            Note("Checklist, Notes and Focus data is stored only on this device, in Pocket OS's own database. No account or internet needed.", ink)
+        }
+        "Growth Theme" -> {
+            val current = remember(cfg) { com.github.gezimos.inkos.pocket.growth.GrowthTheme.selected(ctx) }
+            Note("One world for Reading and Focus. Each keeps its own progress; changing the theme never resets anything.", ink)
+            com.github.gezimos.inkos.pocket.growth.GrowthTheme.entries.forEach { t ->
+                ThemeOption(t, t == current, ink, paper) { com.github.gezimos.inkos.pocket.growth.GrowthTheme.select(ctx, t) }
+            }
+        }
+        "App Drawer" -> {
             Toggle("Search bar", prefs.appDrawerSearchEnabled, ink) { v -> edit { appDrawerSearchEnabled = v } }
             Toggle("Open keyboard automatically", prefs.appDrawerAutoShowKeyboard, ink) { v -> edit { appDrawerAutoShowKeyboard = v } }
             Toggle("A–Z index", prefs.appDrawerAzFilter, ink) { v -> edit { appDrawerAzFilter = v } }
@@ -282,41 +315,60 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
             Toggle("Include hidden apps in search", prefs.appDrawerSearchHiddenAppsEnabled, ink) { v -> edit { appDrawerSearchHiddenAppsEnabled = v } }
             Note("Long-press an app in the drawer for App info, hide and rename.", ink)
         }
-        6 -> { // Gestures & Navigation
+        "Gestures & Navigation" -> {
             ValueRow("Swipe left on Home", "My Library", ink)
             ValueRow("Swipe right on Home", "Reading Insights", ink)
             ValueRow("Swipe up on Home", "App Drawer", ink)
-            ValueRow("Swipe down on Home", "Quick Controls", ink)
+            ValueRow("Swipe down on Home", "Dashboard", ink, "Quick Controls + your productivity module.")
             ValueRow("Long-press Home background", "Settings", ink)
             ValueRow("Home button (short press)", "Back", ink)
             ValueRow("Home button (long press)", "App Drawer", ink, "Works on Pocket OS screens; other apps keep Android's own behaviour.")
-            ValueRow("Volume buttons in Reading Insights", "Next / previous", ink)
+            ValueRow("Volume buttons in Reading Insights", "Next / previous", ink, "Volume Up: next view. Volume Down: previous. Elsewhere they keep their normal role.")
             Toggle("Page buttons move the carousel", cfg.pageKeysCarousel, ink) { put("page_keys_carousel", it) }
             Toggle("E-Ink refresh on screen change", prefs.einkRefreshEnabled, ink, "Clears ghosting when screens change.") { v -> edit { einkRefreshEnabled = v } }
             Toggle("Volume keys turn pages", prefs.useVolumeKeysForPages, ink, "In lists such as the App Drawer.") { v -> edit { useVolumeKeysForPages = v } }
             Note("The S4 has no vibration motor, so there are no haptic options.", ink)
         }
-        7 -> { // Device & Connectivity
+        "System Interface" -> {
+            val enabled = remember(resumeTick) { com.github.gezimos.inkos.pocket.system.SystemGuard.serviceEnabled(ctx) }
+            ValueRow("Home swipe down", "Pocket dashboard only", ink,
+                "Swipes that start on the top edge are left to Android, so one gesture never opens both.")
+            Header("Optional restrictions", ink)
+            ValueRow("Accessibility service", if (enabled) "On" else "Off", ink,
+                "Needed for the two options below. Android › Accessibility › inkOS.") { com.github.gezimos.inkos.pocket.system.SystemGuard.openAccessibilitySettings(ctx) }
+            Toggle("Close Android's shade over Pocket OS", com.github.gezimos.inkos.pocket.system.SystemGuard.shadeGuard(ctx), ink,
+                if (enabled) "When the notification shade or Quick Settings opens on a Pocket screen, it closes again. Other apps are not affected."
+                else "Turn on the accessibility service first.") { put("guard_shade", it) }
+            Toggle("Restrict Android Settings", com.github.gezimos.inkos.pocket.system.SystemGuard.settingsGuard(ctx), ink,
+                if (enabled) "Settings opened outside Pocket OS returns Home. Pocket's own links and Accessibility always work."
+                else "Turn on the accessibility service first.") { put("guard_settings", it) }
+            Header("Recovery", ink)
+            ValueRow("Open Android Settings", "›", ink, "Always allowed from here (5-minute pass).") {
+                com.github.gezimos.inkos.pocket.system.SystemGuard.grantPass(ctx)
+                val native = PocketDock.nativeSettings(ctx)
+                if (native == null || !PocketDock.start(ctx, native.component)) open(ctx, Intent(Settings.ACTION_SETTINGS))
+            }
+            ValueRow("Turn all restrictions off", "›", ink) { put("guard_shade", false); put("guard_settings", false); toast(ctx, "Restrictions off.") }
+            ValueRow("Open original launcher", "›", ink, "XTEINK ELauncher, without changing the default.") { openOriginalLauncher(ctx) }
+            Note("Not possible on the S4 as set up: fully disabling the shade, Quick Settings or Settings. Android only allows that for a device owner " +
+                "(set up over USB/ADB on a device without accounts) or for system apps. Pocket OS never disables System UI.", ink)
+        }
+        "Device & Connectivity" -> {
             Brightness(ink, resumeTick)
             ValueRow("Wi-Fi", "›", ink) { open(ctx, if (Build.VERSION.SDK_INT >= 29) Intent(Settings.Panel.ACTION_WIFI) else Intent(Settings.ACTION_WIFI_SETTINGS), Intent(Settings.ACTION_WIFI_SETTINGS)) }
             ValueRow("Bluetooth", "›", ink) { open(ctx, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
             val battery = remember(resumeTick) { batteryText(ctx) }
             ValueRow("Battery", battery, ink) { open(ctx, Intent(Intent.ACTION_POWER_USAGE_SUMMARY), Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) }
-            Header("Quick Controls & To-Do", ink)
-            ValueRow("Open Quick Controls", "›", ink, "Also: swipe down on Home.") { com.github.gezimos.inkos.pocket.quick.PocketQuickActivity.start(ctx) }
+            Header("Quick Controls", ink)
+            ValueRow("Open dashboard", "›", ink, "Also: swipe down on Home.") { com.github.gezimos.inkos.pocket.quick.PocketQuickActivity.start(ctx) }
             Toggle("Show light controls expanded", cfg.quickExpanded, ink, "Minimized by default; the last choice is remembered.") { put("quick_expanded", it) }
-            ValueRow("Clear completed tasks", "›", ink, "Tasks are stored only on this device.") {
-                com.github.gezimos.inkos.pocket.quick.PocketTodo.load(ctx)
-                com.github.gezimos.inkos.pocket.quick.PocketTodo.clearDone(ctx)
-                toast(ctx, "Completed tasks cleared.")
-            }
             Header("System", ink)
             ValueRow("Device settings", "›", ink) {
                 val native = PocketDock.nativeSettings(ctx)
                 if (native == null || !PocketDock.start(ctx, native.component)) open(ctx, Intent(Settings.ACTION_SETTINGS))
             }
         }
-        8 -> { // Data & Diagnostics
+        "Data & Diagnostics" -> {
             val files = remember(resumeTick) { PocketAccess.hasAllFiles(ctx) }
             ValueRow("File access", if (files) "Allowed" else "Not allowed", ink, "Needed to find books, history and statistics.") {
                 ctx.findActivity()?.let { PocketAccess.request(it) }
@@ -332,7 +384,7 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
             val crash = remember(resumeTick) { lastCrash(ctx) }
             ValueRow("Last crash", if (crash == null) "None" else null, ink, crash)
         }
-        9 -> { // About & Recovery
+        "About & Recovery" -> {
             ValueRow("Version", BuildConfig.VERSION_NAME, ink)
             Note("Pocket OS Reader Edition is built on inkOS by gezimos and is licensed under GPL-3.0. Source: github.com/varrelv/pocket-s", ink)
             Header("Recovery", ink)
@@ -427,5 +479,26 @@ private fun openOriginalLauncher(ctx: Context) {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: Exception) {
         toast(ctx, "Could not open ${pick.loadLabel(pm)}.")
+    }
+}
+
+/** Growth theme choice: preview illustration, name, short description, selection state. */
+@Composable
+private fun ThemeOption(t: com.github.gezimos.inkos.pocket.growth.GrowthTheme, selected: Boolean, ink: Color, paper: Color, onClick: () -> Unit) {
+    val type = LocalPocketType.current
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp)
+            .border(if (selected) 2.dp else com.github.gezimos.inkos.pocket.PocketTokens.hairline, ink,
+                androidx.compose.foundation.shape.RoundedCornerShape(com.github.gezimos.inkos.pocket.PocketTokens.radius))
+            .clickable(onClick = onClick).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        com.github.gezimos.inkos.pocket.growth.GrowthScene(t, com.github.gezimos.inkos.pocket.growth.GrowthKind.READING, stage = 3, unlocked = 5,
+            ink = ink, paper = paper, modifier = Modifier.width(110.dp).height(80.dp))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(t.label, color = ink, fontSize = type.body, fontWeight = FontWeight.Bold)
+            Text(t.description, color = ink, fontSize = type.caption)
+        }
+        Text(if (selected) "●" else "○", color = ink, fontSize = type.body, modifier = Modifier.padding(start = 8.dp))
     }
 }

@@ -39,6 +39,7 @@ import com.github.gezimos.inkos.pocket.SectionLabel
 import com.github.gezimos.inkos.pocket.data.PocketAccess
 import com.github.gezimos.inkos.pocket.data.PocketStore
 import com.github.gezimos.inkos.pocket.wallpaper.PocketWallpaper
+import com.github.gezimos.inkos.pocket.wallpaper.SleepTarget
 import com.github.gezimos.inkos.pocket.rememberPocketConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -83,7 +84,8 @@ fun WallpaperPanel(ink: Color, @Suppress("UNUSED_PARAMETER") paper: Color, resum
     Column(Modifier.fillMaxWidth()) {
         SectionLabel("Source", ink)
         Radio("Last read book", mode == PocketWallpaper.Mode.LAST_READ, ink, "Default. Follows the book you read most recently in KOReader.") {
-            PocketPrefs.put(ctx, "wall_mode", PocketWallpaper.Mode.LAST_READ.name); pending = true
+            // Switching back to Last read resumes automatic updates.
+            PocketPrefs.put(ctx, "wall_mode", PocketWallpaper.Mode.LAST_READ.name); PocketPrefs.put(ctx, "wall_auto", true); pending = true
         }
         Radio("Choose a book", mode == PocketWallpaper.Mode.BOOK, ink,
             PocketStore.library.value.firstOrNull { it.uri == PocketPrefs.str(ctx, "wall_book_uri", "") }?.displayTitle ?: "Pick from My Library") { open("wall_book") }
@@ -115,10 +117,26 @@ fun WallpaperPanel(ink: Color, @Suppress("UNUSED_PARAMETER") paper: Color, resum
             }
         }
         status?.let { Text(it, color = ink, fontSize = type.label, modifier = Modifier.padding(top = 10.dp)) }
+        Spacer(Modifier.height(20.dp))
+        SectionLabel("Sleep-screen image file", ink)
+        var candidates by remember { mutableStateOf<List<File>?>(null) }
+        var finding by remember { mutableStateOf(false) }
+        LaunchedEffect(finding) { if (finding) { candidates = withContext(Dispatchers.IO) { SleepTarget.candidates() }; finding = false } }
+        val target = SleepTarget.path(ctx)
+        Text(if (target.isBlank()) "Not used. Pocket OS only changes Android's lock wallpaper." else "Pocket OS also writes the cover to: $target",
+            color = ink, fontSize = type.label)
+        Spacer(Modifier.height(8.dp))
+        PocketButton(if (finding) "Searching…" else "Find sleep-screen files", ink) { finding = true }
+        candidates?.let { list ->
+            if (list.isEmpty()) Text("No likely sleep-screen image files found on storage.", color = ink, fontSize = type.caption, modifier = Modifier.padding(top = 6.dp))
+            Radio("None", target.isBlank(), ink) { SleepTarget.set(ctx, null); pending = true }
+            list.forEach { f -> Radio(f.name, target == f.absolutePath, ink, f.parent) { SleepTarget.set(ctx, f); pending = true } }
+        }
         Spacer(Modifier.height(16.dp))
         Text(
-            "Pocket OS sets Android's lock-screen wallpaper and saves a copy to “Pocket OS/Sleep screen” on storage. " +
-                "Whether the S4 shows it as the sleep image depends on the device; if not, choose that file in the device's sleep-screen setting.",
+            "How it works: Pocket OS sets Android's lock-screen wallpaper and saves a copy to “Pocket OS/Sleep screen”. " +
+                "If the S4 draws its sleep screen from a file instead, pick that file above: Pocket OS keeps a backup and writes each new cover over it; " +
+                "Restore puts the original back. Covers update when KOReader opens another book.",
             color = ink, fontSize = type.caption
         )
     }

@@ -38,7 +38,9 @@ object PocketWallpaper {
 
     /** Source cover/image for the current mode, or null (no history, nothing chosen). */
     fun sourceFor(ctx: Context): String? = when (mode(ctx)) {
-        Mode.LAST_READ -> PocketStore.recent.value.firstOrNull { it.book?.coverFile != null }?.book?.coverFile
+        // Only the book KOReader opened most recently. If its cover isn't available, return null so the
+        // previous (valid) wallpaper stays: never an older book's cover, never a blank image.
+        Mode.LAST_READ -> PocketStore.recent.value.firstOrNull()?.book?.coverFile?.takeIf { File(it).isFile }
         Mode.BOOK -> PocketPrefs.str(ctx, "wall_book_uri", "").let { u -> PocketStore.library.value.firstOrNull { it.uri == u }?.coverFile }
         Mode.CUSTOM -> PocketPrefs.str(ctx, "wall_custom", "").takeIf { it.isNotBlank() && File(it).isFile }
         Mode.ORIGINAL -> null
@@ -64,18 +66,20 @@ object PocketWallpaper {
         val m = mode(ctx)
         if (m == Mode.ORIGINAL) return restoreOriginal(ctx)
         val src = sourceFor(ctx) ?: return when (m) {
-            Mode.LAST_READ -> "No reading history with a cover yet. The current wallpaper is kept."
+            Mode.LAST_READ -> if (PocketStore.recent.value.isEmpty()) "No KOReader history yet. The current wallpaper is kept."
+                else "The book you're reading has no cover Pocket OS can read. The current wallpaper is kept."
             Mode.BOOK -> "The chosen book has no cover."
             else -> "Choose an image first."
         }
         val preset = EinkImages.preset(ctx)
         val f = File(src)
-        val key = "$m|$src|${f.lastModified()}|${preset.name}|${alsoHome(ctx)}"
+        val key = "$m|$src|${f.lastModified()}|${preset.name}|${alsoHome(ctx)}|${SleepTarget.path(ctx)}"
         if (!force && PocketPrefs.str(ctx, K_APPLIED, "") == key) return "Up to date."
-        val bmp = EinkImages.wallpaper(ctx, src, preset) ?: return "Could not read the image."
+        val bmp = EinkImages.wallpaper(ctx, src, preset) ?: return "Could not read the image. The current wallpaper is kept."
         return try {
             FileOutputStream(previewFile(ctx)).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
             exportForSleepScreen(ctx, bmp)
+            SleepTarget.write(ctx, bmp)
             val wm = WallpaperManager.getInstance(ctx)
             backupOnce(ctx, wm)
             wm.setBitmap(bmp, null, true, WallpaperManager.FLAG_LOCK)
@@ -111,6 +115,7 @@ object PocketWallpaper {
             wm.clear(WallpaperManager.FLAG_LOCK) // lock screen follows the device's system wallpaper again
         }
         if (alsoHome(ctx)) wm.clear(WallpaperManager.FLAG_SYSTEM)
+        SleepTarget.restore(ctx)
         PocketPrefs.put(ctx, K_APPLIED, "")
         previewFile(ctx).delete()
         "Original device wallpaper restored."

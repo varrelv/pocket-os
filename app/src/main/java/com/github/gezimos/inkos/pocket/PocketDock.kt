@@ -110,6 +110,9 @@ object PocketDock {
     }
 
     fun start(ctx: Context, component: ComponentName): Boolean = try {
+        if (component.packageName == "com.android.settings" || component == nativeSettings(ctx)?.component) {
+            com.github.gezimos.inkos.pocket.system.SystemGuard.grantPass(ctx)
+        }
         ctx.startActivity(
             Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)

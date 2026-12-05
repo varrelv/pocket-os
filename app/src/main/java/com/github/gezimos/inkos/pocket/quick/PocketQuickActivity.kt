@@ -77,7 +77,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Pocket OS Quick Controls + To-Do (swipe down on Home).
+ * Pocket OS dashboard (swipe down on Home): compact Quick Controls + one productivity module.
  *
  * Android 11 does not let a launcher replace or add to the system notification shade without privileged
  * access, so this is a Pocket OS screen, not the native shade. It keeps the native shade one tap away
@@ -92,7 +92,7 @@ class PocketQuickActivity : PocketActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        PocketTodo.load(this)
+        com.github.gezimos.inkos.pocket.focus.FocusTimer.load(this)
         setContent {
             InkOSTheme { ProvidePocketType { QuickScreen(Theme.colors.text, Theme.colors.background, tick.intValue) { finish() } } }
         }
@@ -114,9 +114,6 @@ private fun QuickScreen(ink: Color, paper: Color, tick: Int, onClose: () -> Unit
     val btOn = remember(tick, refresh) { bluetoothOn() }
     val battery = remember(tick) { battery(ctx) }
     val expanded = cfg.quickExpanded
-    val todos by PocketTodo.items.collectAsState()
-    var editing by remember { mutableStateOf<TodoItem?>(null) }
-    var adding by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().background(paper).windowInsetsPadding(WindowInsets.safeDrawing)
@@ -166,18 +163,10 @@ private fun QuickScreen(ink: Color, paper: Color, tick: Int, onClose: () -> Unit
         }
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(ink.copy(alpha = 0.25f)))
 
-        // To-Do: plain checklist rows, then the lighter "Add To-Do List" row.
+        // Exactly one productivity module, chosen in Settings › Productivity (Checklist by default).
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-            todos.forEach { t ->
-                TodoRow(t.text, done = t.done, add = false, ink = ink, onCircle = { PocketTodo.toggle(ctx, t.id) }, onText = { editing = t })
-            }
-            TodoRow("Add To-Do List", done = false, add = true, ink = ink, onCircle = { adding = true }, onText = { adding = true })
+            DashboardModule(ink, paper, tick)
         }
-    }
-
-    if (adding) TodoDialog(null, ink, paper, onDismiss = { adding = false }) { text -> PocketTodo.add(ctx, text); adding = false }
-    editing?.let { t ->
-        TodoDialog(t, ink, paper, onDismiss = { editing = null }) { text -> PocketTodo.update(ctx, t.id, text); editing = null }
     }
 }
 
@@ -197,62 +186,6 @@ private fun Tile(icon: ImageVector, label: String, state: String, on: Boolean, i
         Text(label, color = if (on) paper else ink, fontSize = type.caption, fontWeight = FontWeight.Bold)
         Text(state, color = if (on) paper else ink, fontSize = type.caption)
     }
-}
-
-@Composable
-private fun TodoRow(text: String, done: Boolean, add: Boolean, ink: Color, onCircle: () -> Unit, onText: () -> Unit) {
-    val type = LocalPocketType.current
-    val tone = if (add) ink.copy(alpha = 0.45f) else ink
-    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(46.dp).clickable(onClick = onCircle), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(20.dp)) {
-                val st = 1.8.dp.toPx()
-                drawCircle(tone, radius = size.minDimension / 2 - st / 2, style = Stroke(st))
-                if (done) drawCircle(tone, radius = size.minDimension / 2 - st * 2.2f)
-                if (add) {
-                    val c = size.width / 2; val r = size.width * 0.24f
-                    drawLine(tone, Offset(c - r, c), Offset(c + r, c), st)
-                    drawLine(tone, Offset(c, c - r), Offset(c, c + r), st)
-                }
-            }
-        }
-        Text(
-            text, color = tone, fontSize = type.body, fontWeight = if (add) FontWeight.Medium else FontWeight.SemiBold,
-            textDecoration = if (done) TextDecoration.LineThrough else null,
-            modifier = Modifier.weight(1f).clickable(onClick = onText).padding(vertical = 10.dp)
-        )
-    }
-}
-
-@Composable
-private fun TodoDialog(item: TodoItem?, ink: Color, paper: Color, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    val ctx = LocalContext.current
-    var text by remember { mutableStateOf(item?.text ?: "") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = paper,
-        title = { Text(if (item == null) "New task" else "Edit task", color = ink, fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = text, onValueChange = { text = it }, singleLine = false, maxLines = 4,
-                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = ink, unfocusedTextColor = ink,
-                        focusedBorderColor = ink, unfocusedBorderColor = ink, cursorColor = ink),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (item != null) {
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PocketButton("Up", ink) { PocketTodo.move(ctx, item.id, -1) }
-                        PocketButton("Down", ink) { PocketTodo.move(ctx, item.id, 1) }
-                        PocketButton("Delete", ink) { PocketTodo.delete(ctx, item.id); onDismiss() }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(text) }) { Text("Save", color = ink, fontWeight = FontWeight.Bold) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = ink) } }
-    )
 }
 
 @Composable

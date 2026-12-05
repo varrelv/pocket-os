@@ -143,11 +143,15 @@ object PocketStore {
                     if (needScan) scanLibrary(app, files, booksTrees)
                     readHistory(app, files)
                     val unknown = historyEntries.take(RECENT_LIMIT).any { (p, _) -> match(p) == null }
-                    if (!needScan && unknown && hasSource && System.currentTimeMillis() - _status.value.lastScan > 60_000) {
+                    // The book being read now must be known (its cover drives the wallpaper): rescan sooner for it.
+                    val topUnknown = historyEntries.firstOrNull()?.let { match(it.first) == null } == true
+                    val since = System.currentTimeMillis() - _status.value.lastScan
+                    if (!needScan && hasSource && ((unknown && since > 60_000) || (topUnknown && since > 10_000))) {
                         scanLibrary(app, files, booksTrees)
                     }
                     publishRecent()
                     try { com.github.gezimos.inkos.pocket.wallpaper.PocketWallpaper.sync(app) } catch (_: Throwable) {}
+                    try { com.github.gezimos.inkos.pocket.wallpaper.PocketWatch.ensure(app, _status.value.historyFile) } catch (_: Throwable) {}
                 } catch (t: Throwable) {
                     // Never take Home down: report the problem in Sources instead.
                     val st = _status.value
