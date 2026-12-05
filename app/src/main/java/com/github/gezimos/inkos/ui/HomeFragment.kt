@@ -371,7 +371,7 @@ class HomeFragmentCompose : Fragment() {
                                     onNavigateBack = { /* not used here */ },
                                     onSwipeLeft = {
                                         try {
-                                            GestureHelper.handleSwipeLeft(requireContext(), this@HomeFragmentCompose, viewModel, prefs)
+                                            pocketSwipeLeft()
                                         } catch (_: Exception) {}
                                     },
                                     onSwipeRight = {
@@ -423,7 +423,7 @@ class HomeFragmentCompose : Fragment() {
                                 try { handleDoubleTapAction() } catch (_: Exception) {}
                             },
                             onSwipeLeft = {
-                                GestureHelper.handleSwipeLeft(requireContext(), this@HomeFragmentCompose, viewModel, prefs)
+                                pocketSwipeLeft()
                             },
                             onSwipeRight = {
                                 GestureHelper.handleSwipeRight(requireContext(), this@HomeFragmentCompose, viewModel, prefs)
@@ -578,9 +578,21 @@ class HomeFragmentCompose : Fragment() {
         }
     }
 
+    /** Pocket OS: swipe left opens My Library; stock inkOS behaviour otherwise. */
+    private fun pocketSwipeLeft() {
+        if (com.github.gezimos.inkos.BuildConfig.POCKET_HOME) {
+            com.github.gezimos.inkos.pocket.PocketLibraryActivity.start(requireContext())
+        } else {
+            GestureHelper.handleSwipeLeft(requireContext(), this@HomeFragmentCompose, viewModel, prefs)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         isHomeVisible = true
+        if (com.github.gezimos.inkos.BuildConfig.POCKET_HOME) {
+            com.github.gezimos.inkos.pocket.data.PocketStore.refresh(requireContext())
+        }
         
         viewModel.refreshClock()
         
@@ -641,7 +653,7 @@ class HomeFragmentCompose : Fragment() {
                             return true
                         }
                         KeyMapperHelper.HomeKeyAction.SwipeLeft -> {
-                            GestureHelper.handleSwipeLeft(requireContext(), this@HomeFragmentCompose, viewModel, prefs)
+                            pocketSwipeLeft()
                             return true
                         }
                         KeyMapperHelper.HomeKeyAction.SwipeRight -> {

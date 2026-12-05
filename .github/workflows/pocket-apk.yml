@@ -52,6 +52,10 @@ jobs:
       - name: Build signed release APK
         run: ./gradlew --no-daemon assembleRelease
 
+      - name: Pocket OS unit tests (parser)
+        continue-on-error: true
+        run: ./gradlew --no-daemon testReleaseUnitTest --tests 'com.github.gezimos.inkos.pocket.*'
+
       - name: Verify signature and collect APK
         id: apk
         run: |

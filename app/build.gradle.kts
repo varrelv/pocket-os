@@ -18,7 +18,7 @@ android {
         // Pocket OS: versionCode grows with every CI run so each APK installs as an update.
         // applicationId stays "app.inkos" for now because inkOS code refers to its own package id.
         versionCode = 101013 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
-        versionName = "0.6-pocket.2"
+        versionName = "0.6-pocket.3"
         buildConfigField("boolean", "POCKET_HOME", "true")
     }
 
@@ -169,6 +169,7 @@ dependencies {
     androidTestImplementation(libs.espresso.contrib)
     androidTestImplementation(libs.espresso.idling.resource) // Idling resources for Espresso tests
 
+    testImplementation("junit:junit:4.13.2")
     // Test rules and other testing dependencies
     androidTestImplementation(libs.test.runner)
     androidTestImplementation(libs.test.rules)

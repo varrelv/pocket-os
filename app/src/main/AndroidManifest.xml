@@ -85,6 +85,13 @@
         </activity>
 
         <activity
+            android:name="com.github.gezimos.inkos.pocket.PocketLibraryActivity"
+            android:configChanges="uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
+
+        <activity
             android:name="com.github.gezimos.inkos.CrashReportActivity"
             android:enabled="true"
             android:exported="false"

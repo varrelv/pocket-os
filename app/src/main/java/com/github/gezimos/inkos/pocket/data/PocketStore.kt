@@ -1,0 +1,259 @@
+package com.github.gezimos.inkos.pocket.data
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import com.google.gson.Gson
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import java.security.MessageDigest
+
+/** A book in the Pocket OS library index (Pocket OS-owned record; the EPUB itself is never changed). */
+data class LibraryBook(
+    val uri: String,
+    val fileName: String,
+    val relPath: String,
+    val size: Long,
+    val lastModified: Long,
+    val title: String?,
+    val author: String?,
+    val series: String?,
+    val coverFile: String?
+) {
+    /** Clean display title: embedded metadata first, then a tidied filename. Never invented. */
+    val displayTitle: String
+        get() = title ?: fileName.substringBeforeLast('.').replace('_', ' ').trim()
+}
+
+/** A recently opened book, from KOReader's history, optionally linked to a library record. */
+data class RecentBook(val path: String, val openedAt: Long, val book: LibraryBook?) {
+    val displayTitle: String
+        get() = book?.displayTitle ?: path.substringAfterLast('/').substringBeforeLast('.').replace('_', ' ')
+    val author: String? get() = book?.author
+}
+
+enum class SourceState { NOT_CONNECTED, PERMISSION_REQUIRED, SCANNING, CONNECTED, NOT_FOUND }
+
+data class HubStatus(
+    val koreaderFolder: String? = null,
+    val koreaderState: SourceState = SourceState.NOT_CONNECTED,
+    val historyFile: String? = null,
+    val bookFolders: List<String> = emptyList(),
+    val booksState: SourceState = SourceState.NOT_CONNECTED,
+    val bookCount: Int = 0,
+    val lastScan: Long = 0,
+    val message: String? = null
+)
+
+/**
+ * Minimal Pocket OS Data Hub (sprint 2): one place that holds folder grants, discovers
+ * KOReader's history and EPUB files, extracts metadata once, caches it, and exposes
+ * recent books + library to every screen. Read-only towards KOReader and the books.
+ */
+object PocketStore {
+    private const val PREFS = "pocketos_hub"
+    private const val K_KOREADER = "koreader_tree"
+    private const val K_BOOKS = "book_trees"
+    private const val INDEX_FILE = "pocket_library_index.json"
+    private const val RECENT_LIMIT = 5
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
+    private val gson = Gson()
+
+    private val _library = MutableStateFlow<List<LibraryBook>>(emptyList())
+    val library: StateFlow<List<LibraryBook>> = _library.asStateFlow()
+    private val _recent = MutableStateFlow<List<RecentBook>>(emptyList())
+    val recent: StateFlow<List<RecentBook>> = _recent.asStateFlow()
+    private val _status = MutableStateFlow(HubStatus())
+    val status: StateFlow<HubStatus> = _status.asStateFlow()
+
+    private var loaded = false
+    private var historyStamp = -1L
+    private var historyEntries: List<Pair<String, Long>> = emptyList()
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun koreaderTree(ctx: Context): Uri? = prefs(ctx).getString(K_KOREADER, null)?.let(Uri::parse)
+    fun bookTrees(ctx: Context): List<Uri> = prefs(ctx).getStringSet(K_BOOKS, emptySet())!!.sorted().map(Uri::parse)
+
+    private fun persist(ctx: Context, uri: Uri) {
+        try {
+            ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun setKoreaderFolder(ctx: Context, uri: Uri) {
+        persist(ctx, uri)
+        prefs(ctx).edit().putString(K_KOREADER, uri.toString()).apply()
+        historyStamp = -1
+        refresh(ctx, rescanLibrary = false)
+    }
+
+    fun addBookFolder(ctx: Context, uri: Uri) {
+        persist(ctx, uri)
+        val set = prefs(ctx).getStringSet(K_BOOKS, emptySet())!!.toMutableSet().apply { add(uri.toString()) }
+        prefs(ctx).edit().putStringSet(K_BOOKS, set).apply()
+        refresh(ctx, rescanLibrary = true)
+    }
+
+    fun removeBookFolder(ctx: Context, uri: Uri) {
+        try { ctx.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+        val set = prefs(ctx).getStringSet(K_BOOKS, emptySet())!!.toMutableSet().apply { remove(uri.toString()) }
+        prefs(ctx).edit().putStringSet(K_BOOKS, set).apply()
+        refresh(ctx, rescanLibrary = true)
+    }
+
+    /**
+     * Cheap on resume: reloads the cached index once, re-reads history only if it changed.
+     * Library rescans only when asked, when the index is empty, or when history names a book we don't know.
+     */
+    fun refresh(ctx: Context, rescanLibrary: Boolean = false) {
+        val app = ctx.applicationContext
+        scope.launch {
+            mutex.withLock {
+                if (!loaded) { loadIndex(app); loaded = true }
+                val booksTrees = bookTrees(app)
+                val needScan = rescanLibrary || (_library.value.isEmpty() && booksTrees.isNotEmpty())
+                if (needScan) scanLibrary(app, booksTrees)
+                readHistory(app)
+                val unknown = historyEntries.take(RECENT_LIMIT).any { (p, _) -> match(p) == null }
+                if (!needScan && unknown && booksTrees.isNotEmpty() && System.currentTimeMillis() - _status.value.lastScan > 60_000) {
+                    scanLibrary(app, booksTrees)
+                }
+                publishRecent()
+            }
+        }
+    }
+
+    // ---------- KOReader history ----------
+
+    private fun readHistory(ctx: Context) {
+        val tree = koreaderTree(ctx)
+        if (tree == null) {
+            historyEntries = emptyList()
+            _status.value = _status.value.copy(koreaderFolder = null, koreaderState = SourceState.NOT_CONNECTED, historyFile = null)
+            return
+        }
+        val name = SafScanner.displayName(tree)
+        if (!SafScanner.hasPermission(ctx, tree)) {
+            _status.value = _status.value.copy(koreaderFolder = name, koreaderState = SourceState.PERMISSION_REQUIRED)
+            return
+        }
+        // Discover history.lua anywhere in the granted tree (no fixed path).
+        val found = SafScanner.walk(ctx, tree, maxDepth = 3, maxFiles = 50) { it.name.equals("history.lua", true) }
+            .minByOrNull { it.relPath.count { c -> c == '/' } }
+        if (found == null) {
+            historyEntries = emptyList()
+            _status.value = _status.value.copy(koreaderFolder = name, koreaderState = SourceState.NOT_FOUND, historyFile = null,
+                message = "No history.lua found in this folder.")
+            return
+        }
+        if (found.lastModified != historyStamp || historyStamp <= 0) {
+            val text = SafScanner.readText(ctx, found.uri)
+            historyEntries = try { parseHistory(text ?: "") } catch (_: Exception) { emptyList() }
+            historyStamp = found.lastModified
+        }
+        _status.value = _status.value.copy(koreaderFolder = name, koreaderState = SourceState.CONNECTED,
+            historyFile = found.relPath, message = null)
+    }
+
+    /** history.lua: a list of { file = "/path/book.epub", time = <unix seconds> } entries. */
+    fun parseHistory(text: String): List<Pair<String, Long>> {
+        val root = (try { LuaTable.parse(text) } catch (_: LuaParseException) { null }) as? Map<*, *> ?: return emptyList()
+        return root.values.mapNotNull { v ->
+            val m = v as? Map<*, *> ?: return@mapNotNull null
+            val file = m["file"] as? String ?: return@mapNotNull null
+            val time = (m["time"] as? Number)?.toLong() ?: 0L
+            file to time
+        }.sortedByDescending { it.second }.distinctBy { it.first }
+    }
+
+    // ---------- Library ----------
+
+    private fun scanLibrary(ctx: Context, trees: List<Uri>) {
+        _status.value = _status.value.copy(booksState = SourceState.SCANNING, bookFolders = trees.map(SafScanner::displayName))
+        val old = _library.value.associateBy { it.uri }
+        val found = ArrayList<LibraryBook>()
+        var anyAccessible = false
+        for (t in trees) {
+            if (!SafScanner.hasPermission(ctx, t)) continue
+            anyAccessible = true
+            for (e in SafScanner.walk(ctx, t, maxDepth = 6) { it.name.endsWith(".epub", true) }) {
+                val prev = old[e.uri]
+                if (prev != null && prev.size == e.size && prev.lastModified == e.lastModified) {
+                    found += prev.copy(relPath = e.relPath, fileName = e.name)
+                } else {
+                    val info = EpubMeta.read(ctx, e.uri, hash(e.uri))
+                    found += LibraryBook(e.uri, e.name, e.relPath, e.size, e.lastModified,
+                        info.title, info.author, info.series, info.coverFile)
+                }
+                // Publish progressively so a first scan shows books as they are found.
+                if (found.size % 10 == 0) _library.value = found.sortedBy { it.displayTitle.lowercase() }
+            }
+        }
+        // Remove covers of books that disappeared.
+        val keep = found.mapNotNull { it.coverFile }.toSet()
+        old.values.mapNotNull { it.coverFile }.filter { it !in keep }.forEach { runCatching { File(it).delete() } }
+
+        _library.value = found.sortedBy { it.displayTitle.lowercase() }
+        _status.value = _status.value.copy(
+            booksState = when {
+                trees.isEmpty() -> SourceState.NOT_CONNECTED
+                !anyAccessible -> SourceState.PERMISSION_REQUIRED
+                else -> SourceState.CONNECTED
+            },
+            bookCount = found.size,
+            lastScan = System.currentTimeMillis()
+        )
+        saveIndex(ctx)
+    }
+
+    private fun match(path: String): LibraryBook? {
+        val lib = _library.value
+        val norm = path.replace('\\', '/')
+        // Prefer the longest relative-path suffix match, then a unique file-name match.
+        lib.filter { norm.endsWith("/" + it.relPath) || norm == it.relPath }.maxByOrNull { it.relPath.length }?.let { return it }
+        val name = norm.substringAfterLast('/')
+        val byName = lib.filter { it.fileName.equals(name, true) }
+        return if (byName.size == 1) byName[0] else null
+    }
+
+    private fun publishRecent() {
+        _recent.value = historyEntries.take(RECENT_LIMIT).map { (p, t) -> RecentBook(p, t, match(p)) }
+    }
+
+    private fun hash(s: String): String =
+        MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    private class IndexFile(val books: List<LibraryBook> = emptyList(), val lastScan: Long = 0)
+
+    private fun loadIndex(ctx: Context) {
+        try {
+            val f = File(ctx.filesDir, INDEX_FILE)
+            if (!f.exists()) return
+            val idx = gson.fromJson(f.readText(), IndexFile::class.java) ?: return
+            _library.value = idx.books.orEmpty()
+            _status.value = _status.value.copy(bookCount = idx.books.orEmpty().size, lastScan = idx.lastScan,
+                bookFolders = bookTrees(ctx).map(SafScanner::displayName),
+                booksState = if (bookTrees(ctx).isEmpty()) SourceState.NOT_CONNECTED else SourceState.CONNECTED)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveIndex(ctx: Context) {
+        try {
+            File(ctx.filesDir, INDEX_FILE).writeText(gson.toJson(IndexFile(_library.value, _status.value.lastScan)))
+        } catch (_: Exception) {
+        }
+    }
+}
