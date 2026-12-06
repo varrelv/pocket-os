@@ -469,7 +469,7 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
         }
         "About & Recovery" -> {
             ValueRow("Version", BuildConfig.VERSION_NAME, ink)
-            Note("Pocket OS Reader Edition is built on inkOS by gezimos and is licensed under GPL-3.0. Source: github.com/varrelv/pocket-s", ink)
+            Note("Pocket OS Reader Edition is built on inkOS by gezimos and is licensed under GPL-3.0. Source: github.com/varrelv/pocket-os", ink)
             Header("Recovery", ink)
             ValueRow("Open original launcher", "›", ink, "Starts the XTEINK launcher (ELauncher) without changing the default.") { openOriginalLauncher(ctx) }
             ValueRow("Choose default Home app", "›", ink, "Switch back to ELauncher permanently, or to Pocket OS.") {
