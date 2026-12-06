@@ -18,6 +18,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.github.gezimos.inkos.R
 import java.net.Inet4Address
@@ -32,74 +33,79 @@ class PocketHubService : Service() {
     }
 
     private var server: HubServer? = null
+    private var mdns: HubMdns? = null
+    private var cpuLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     private val main = Handler(Looper.getMainLooper())
-    private val idleCheck = object : Runnable {
-        override fun run() {
-            val s = PocketHub.state.value
-            if (s.running && s.uploads.isEmpty() && System.currentTimeMillis() - s.lastActivity > PocketHub.IDLE_MS) {
-                PocketHub.set { it.copy(error = "Stopped after 30 minutes without activity.") }
-                stopSelf(); return
-            }
-            main.postDelayed(this, 60_000)
-        }
+    /** Every 30 s: bring the server back if it is down and Wi-Fi is up, and follow IP changes the callbacks missed. */
+    private val watchdog = object : Runnable {
+        override fun run() { onNetworkChanged(); main.postDelayed(this, 30_000) }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         HubAuth.init(this)
-        startInForeground("Starting…")
-        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
-        if (server == null) {
-            launch()
-            if (server != null) {
-                acquireWifiLock()
-                watchNetwork()
-                main.removeCallbacks(idleCheck)
-                main.postDelayed(idleCheck, 60_000)
-            }
+        if (intent?.action == ACTION_STOP) {
+            PocketHub.setEnabled(this, false)
+            startInForeground("Stopping…")
+            stopSelf(); return START_NOT_STICKY
         }
-        return START_NOT_STICKY // never restarted silently by the system
+        // A null intent is Android restarting the service after it ended the process: only honour it while Pocket Hub is still switched on.
+        if (intent == null && !PocketHub.isEnabled(this)) { stopSelf(); return START_NOT_STICKY }
+        PocketHub.setEnabled(this, true)
+        PocketHub.set { it.copy(enabled = true) }
+        startInForeground("Starting…")
+        acquireLocks()
+        watchNetwork()
+        if (server == null) launch(PocketHub.lastPort(this))
+        main.removeCallbacks(watchdog)
+        main.postDelayed(watchdog, 30_000)
+        return START_STICKY // Pocket Hub stays on until the user stops it; Android may still end it
     }
 
     private fun launch(preferredPort: Int = PocketHub.BASE_PORT) {
         val ip = wifiIp()
-        if (ip == null) {
-            PocketHub.set { HubState(error = "Connect the S4 to Wi-Fi, then start Pocket Hub.") }
-            stopSelf(); return
-        }
+        if (ip == null) { waitForWifi(); return }
         val ports = listOf(preferredPort) + (PocketHub.BASE_PORT..PocketHub.LAST_PORT).filter { it != preferredPort }
         for (p in ports) {
             try {
                 val srv = HubServer(applicationContext, ip, p)
                 srv.start()
                 server = srv
+                PocketHub.rememberPort(this, p)
+                val ok = (mdns ?: HubMdns(applicationContext).also { mdns = it }).start(ip)
                 val now = System.currentTimeMillis()
-                PocketHub.set { it.copy(running = true, starting = false, ip = ip.hostAddress, port = p, error = null, startedAt = now, lastActivity = now) }
-                if (HubAuth.pairing.value == null) HubAuth.newPairing()
-                startInForeground("On at http://${ip.hostAddress}:$p")
+                PocketHub.set { it.copy(enabled = true, running = true, starting = false, waiting = false, mdns = ok, ip = ip.hostAddress, port = p, error = null, startedAt = now, lastActivity = now) }
+                if (HubAuth.pairing.value == null && HubAuth.sessions.value.isEmpty()) HubAuth.newPairing()
+                startInForeground("${PocketHub.HOSTNAME}:$p · ${ip.hostAddress}")
                 return
             } catch (_: Exception) {
                 // port in use: try the next one
             }
         }
-        PocketHub.set { HubState(error = "No free port between ${PocketHub.BASE_PORT} and ${PocketHub.LAST_PORT}.") }
-        stopSelf()
+        PocketHub.set { it.copy(running = false, starting = false, waiting = true, error = "No free port between ${PocketHub.BASE_PORT} and ${PocketHub.LAST_PORT}. Retrying.") }
+        startInForeground("Waiting for a free port")
     }
 
-    /** Wi-Fi address changed: rebind on the new address, keeping the port if possible. */
+    /** No Wi-Fi: keep the service (and the browser pairings) and wait. The watchdog and network callbacks bring the server back. */
+    private fun waitForWifi() {
+        server?.stop(); server = null
+        mdns?.stop()
+        PocketHub.set { it.copy(enabled = true, running = false, starting = false, waiting = true, mdns = false, ip = null, error = null) }
+        startInForeground("Waiting for Wi-Fi")
+    }
+
+    /** Wi-Fi came, went or changed address: rebind on the new address, keeping the port and the name. */
     private fun onNetworkChanged() {
+        if (!PocketHub.isEnabled(this)) return
         val ip = wifiIp()
         val cur = PocketHub.state.value
-        if (ip == null) {
-            PocketHub.set { HubState(error = "Wi-Fi disconnected. Pocket Hub stopped.") }
-            stopSelf(); return
-        }
+        if (ip == null) { if (server != null || !cur.waiting) waitForWifi(); return }
         if (server != null && ip.hostAddress == cur.ip) return
         server?.stop(); server = null
-        launch(cur.port.takeIf { it > 0 } ?: PocketHub.BASE_PORT)
+        launch(cur.port.takeIf { it > 0 } ?: PocketHub.lastPort(this))
     }
 
     private fun wifiIp(): InetAddress? {
@@ -118,6 +124,7 @@ class PocketHubService : Service() {
         if (netCallback != null) return
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
         val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { main.postDelayed({ onNetworkChanged() }, 1500) }
             override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) { main.postDelayed({ onNetworkChanged() }, 1500) }
             override fun onLost(network: Network) { main.postDelayed({ onNetworkChanged() }, 1500) }
         }
@@ -127,8 +134,13 @@ class PocketHubService : Service() {
         } catch (_: Exception) {}
     }
 
+    /** Keeps Wi-Fi and the CPU awake so the page still loads while the e-reader screen sleeps (costs battery; stops with Pocket Hub). */
     @Suppress("DEPRECATION")
-    private fun acquireWifiLock() {
+    private fun acquireLocks() {
+        if (cpuLock == null) try {
+            cpuLock = (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PocketOS:Hub").apply { setReferenceCounted(false); acquire() }
+        } catch (_: Exception) {}
+        if (wifiLock != null) return
         try {
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
             wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "PocketOS:Hub").apply { setReferenceCounted(false); acquire() }
@@ -141,6 +153,7 @@ class PocketHubService : Service() {
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             else startForeground(NOTIF_ID, n)
         } catch (_: Exception) {
+            PocketHub.setEnabled(this, false)
             PocketHub.set { HubState(error = "Android did not allow Pocket Hub to start.") }
             stopSelf()
         }
@@ -167,11 +180,14 @@ class PocketHubService : Service() {
         server?.stop(); server = null
         try { wifiLock?.release() } catch (_: Exception) {}
         wifiLock = null
+        try { cpuLock?.release() } catch (_: Exception) {}
+        cpuLock = null
+        mdns?.stop(); mdns = null
         netCallback?.let { cb -> try { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } catch (_: Exception) {} }
         netCallback = null
         HubAuth.clearPairing()
         val err = PocketHub.state.value.error
-        PocketHub.set { HubState(error = err) }
+        PocketHub.set { HubState(error = err, enabled = PocketHub.isEnabled(this)) }
         super.onDestroy()
     }
 }

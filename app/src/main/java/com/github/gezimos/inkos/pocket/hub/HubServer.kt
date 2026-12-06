@@ -28,7 +28,8 @@ class HubServer(private val ctx: Context, private val ip: InetAddress, val port:
     private val pool = ThreadPoolExecutor(2, 4, 30, TimeUnit.SECONDS, ArrayBlockingQueue(16), ThreadPoolExecutor.AbortPolicy())
     @Volatile private var open = false
     private val api = HubApi(ctx)
-    private val host get() = "${ip.hostAddress}:$port"
+    /** Accepted Host values: the S4's own address, and its stable mDNS name. Anything else is refused (DNS rebinding). */
+    private val hosts get() = setOf("${ip.hostAddress}:$port", "${PocketHub.HOSTNAME}:$port")
 
     fun start() {
         val s = ServerSocket()
@@ -77,8 +78,8 @@ class HubServer(private val ctx: Context, private val ip: InetAddress, val port:
 
     private fun dispatch(r: HubRequest): HubResponse {
         // DNS-rebinding protection: the Host must be the S4's own address.
-        if (!r.header("host").equals(host, ignoreCase = true)) return error(421, "Unexpected host")
-        r.header("origin")?.let { if (it != "http://$host") return error(403, "Cross-origin request refused") }
+        if (r.header("host")?.lowercase() !in hosts) return error(421, "Unexpected host")
+        r.header("origin")?.let { if (it.removePrefix("http://").lowercase() !in hosts || !it.startsWith("http://")) return error(403, "Cross-origin request refused") }
         if (r.header("sec-fetch-site")?.lowercase() == "cross-site") return error(403, "Cross-site request refused")
         if (r.method == "OPTIONS") return error(405, "Not allowed")
         val write = r.method != "GET" && r.method != "HEAD"

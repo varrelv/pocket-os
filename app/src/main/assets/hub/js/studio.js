@@ -253,11 +253,18 @@
   PH.storyRender = render; // exposed for tests
 
   /* ---------- editor ---------- */
+  PH.closeStudio = function () {
+    if (PH._studioClose) PH._studioClose();
+    PH.$$('body > .studio, #sheet-layer > *').forEach(function (n) { n.parentNode.removeChild(n); });
+    document.body.classList.remove('studio-open');
+  };
   PH.routes.studio = function (ctx, el) {
     var q = ctx.q;
     if (!q.hl && !q.book) return chooser(el);
     el.innerHTML = PH.skeleton(1, 500);
     var srcKey = q.hl ? 'hl:' + q.hl : 'book:' + q.book;
+    var openedAt = location.hash;
+    var backTo = q.hl ? 'highlights' : 'book/' + encodeURIComponent(q.book);
     var data = { title: '', author: '', text: '', reflection: '', page: null, bookId: null, coverImg: null };
     var getSource = q.hl
       ? PH.load('highlights', 'highlights', 60000).then(function (d) {
@@ -279,6 +286,9 @@
       if (draft) { data.text = draft.text != null ? draft.text : data.text; data.reflection = draft.reflection || ''; }
       if (st.bg.photo) { var pi = new Image(); pi.onload = function () { st.bg.img = pi; draw(); }; pi.src = st.bg.photo; }
       var hist = [], fut = [], tool = null, guides = true;
+      // The user may have left while fonts/cover were loading: never open the editor over another page.
+      if (location.hash !== openedAt) return;
+      PH.closeStudio();
       document.body.classList.add('studio-open');
       var root = document.createElement('div'); root.className = 'studio';
       root.innerHTML = '<div class="bar-top"><button class="icon-btn" data-x aria-label="Close">' + icon('x') + '</button><span class="spacer"></span>' +
@@ -289,9 +299,21 @@
           return '<button class="tool" data-tool="' + t[0] + '"><span class="c">' + icon(t[1]) + '</span>' + t[2] + '</button>'; }).join('') + '</div>';
       document.body.appendChild(root);
       var canvas = PH.$('[data-c]', root);
-      function close() { document.body.classList.remove('studio-open'); root.remove(); window.removeEventListener('hashchange', close); }
-      window.addEventListener('hashchange', close);
-      PH.$('[data-x]', root).onclick = function () { history.length > 1 ? history.back() : PH.go('highlights'); };
+      // One exit path: the X button, Escape and any route change all close the overlay and leave the studio.
+      // history.back() is not used: it can be a no-op (fresh tab, pairing redirect) or leave Pocket Hub entirely.
+      PH._studioClose = function () {
+        document.body.classList.remove('studio-open');
+        if (root.parentNode) root.parentNode.removeChild(root);
+        window.removeEventListener('hashchange', onHash);
+        document.removeEventListener('keydown', onKey);
+        PH._studioClose = null;
+      };
+      function onHash() { if (location.hash !== openedAt) PH.closeStudio(); }
+      function onKey(e) { if (e.key === 'Escape' && !document.querySelector('#sheet-layer .sheet.open')) leave(); }
+      function leave() { PH.closeStudio(); if (location.hash === '#/' + backTo) PH.route(); else PH.go(backTo); }
+      window.addEventListener('hashchange', onHash);
+      document.addEventListener('keydown', onKey);
+      PH.$('[data-x]', root).onclick = leave;
 
       function snapshot() { var s = JSON.stringify(strip(st)); if (hist[hist.length - 1] !== s) { hist.push(s); if (hist.length > 60) hist.shift(); fut = []; } }
       function strip(s) { var c = JSON.parse(JSON.stringify(s, function (k, v) { return k === 'img' ? undefined : v; })); return c; }
@@ -433,7 +455,7 @@
       };
       autoColor.bind(null);
       draw();
-      if (!draft && q.book) setTimeout(function () { openTool('text'); }, 400);
+      if (!draft && q.book) setTimeout(function () { if (root.parentNode) openTool('text'); }, 400);
     }
   };
 

@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +42,7 @@ import com.github.gezimos.inkos.pocket.LocalPocketType
 import com.github.gezimos.inkos.pocket.PocketActivity
 import com.github.gezimos.inkos.pocket.PocketButton
 import com.github.gezimos.inkos.pocket.PocketDivider
+import com.github.gezimos.inkos.pocket.PocketPrefs
 import com.github.gezimos.inkos.pocket.PocketTokens
 import com.github.gezimos.inkos.pocket.PocketTopBar
 import com.github.gezimos.inkos.pocket.ProvidePocketType
@@ -81,48 +83,67 @@ private fun HubScreen(ink: Color, paper: Color, onClose: () -> Unit) {
     val pairing by HubAuth.pairing.collectAsState()
     val sessions by HubAuth.sessions.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var qrByIp by remember { mutableStateOf(PocketPrefs.bool(ctx, "hub_qr_ip", false)) }
     LaunchedEffect(pairing) { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
+    // An expired pairing code is replaced while this screen is open. A used or burned one is not: press "New code".
+    LaunchedEffect(now, hub.running) {
+        if (hub.running && pairing?.let { it.expiresAt <= now } == true) HubAuth.newPairing()
+        if (hub.running && pairing == null && sessions.isEmpty()) HubAuth.newPairing()
+    }
 
     Column(Modifier.fillMaxSize().background(paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
         PocketTopBar("Pocket Hub", ink, onClose) {
-            Text(if (hub.running) "On" else "Off", color = ink, fontSize = type.label, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 8.dp))
+            Text(when (hub.serverStatus) { "running" -> "On"; "starting" -> "Starting"; "recovering" -> "Waiting"; else -> "Off" },
+                color = ink, fontSize = type.label, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 8.dp))
         }
         Column(Modifier.fillMaxSize().padding(horizontal = PocketTokens.screenPad, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
             if (hub.running) {
+                val stable = hub.stableUrl ?: ""
+                val direct = hub.url ?: ""
+                val target = if (qrByIp) direct else stable
+                // The QR is only the address: it never changes while Pocket Hub is on (and the IP stays the same, for the IP variant).
+                Text(target.removePrefix("http://"), color = ink, fontSize = type.title, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                val qr = remember(target) { qrImage("$target/") }
+                Box(Modifier.size(176.dp).background(Color.White), contentAlignment = Alignment.Center) {
+                    Image(qr, "Pocket Hub address QR code", Modifier.size(168.dp), filterQuality = FilterQuality.None)
+                }
+                Text(if (qrByIp) "This QR uses the IP address. It changes if the S4 gets a new IP." else "Stable address. The QR stays the same while Pocket Hub is on.",
+                    color = PocketTokens.secondary(ink), fontSize = type.caption, textAlign = TextAlign.Center)
+                Text("If the name does not open: ${direct.removePrefix("http://")}  ·  port ${hub.port}" + if (!hub.mdns) "  ·  name not advertised" else "",
+                    color = ink, fontSize = type.label, textAlign = TextAlign.Center)
                 val p = pairing?.takeIf { it.expiresAt > now }
-                Text(hub.address ?: "", color = ink, fontSize = type.title, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 if (p != null) {
-                    val qr = remember(p.secret, hub.address) { hub.url?.let { qrImage("$it/#pair=${p.secret}") } }
-                    qr?.let {
-                        Box(Modifier.size(184.dp).background(Color.White), contentAlignment = Alignment.Center) {
-                            Image(it, "Pairing QR code", Modifier.size(176.dp), filterQuality = FilterQuality.None)
-                        }
-                    }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(p.code.chunked(3).joinToString(" "), color = ink, fontSize = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                        Text(p.code.chunked(3).joinToString(" "), color = ink, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                         val mins = ((p.expiresAt - now) / 60_000L + 1).coerceAtLeast(1)
-                        Text("Pairing code · $mins min", color = PocketTokens.secondary(ink), fontSize = type.caption)
+                        Text("Code for a new browser · $mins min", color = PocketTokens.secondary(ink), fontSize = type.caption)
                     }
                 } else {
-                    Text(if (sessions.isNotEmpty()) "Paired" else "No pairing code", color = ink, fontSize = type.heading, fontWeight = FontWeight.Bold)
+                    Text(if (sessions.isNotEmpty()) "Paired · no code needed to return" else "No pairing code", color = ink, fontSize = type.heading, fontWeight = FontWeight.Bold)
                 }
                 hub.uploads.values.firstOrNull()?.let { u ->
                     Text("Receiving ${u.name} · ${u.received * 100 / u.total.coerceAtLeast(1)}%", color = ink, fontSize = type.label, maxLines = 1)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PocketButton("New code", ink) { HubAuth.newPairing() }
+                    PocketButton(if (qrByIp) "QR: IP" else "QR: name", ink) { qrByIp = !qrByIp; PocketPrefs.put(ctx, "hub_qr_ip", qrByIp) }
                     PocketButton("Stop", ink) { PocketHub.stop(ctx) }
                 }
+            } else if (hub.enabled) {
+                Text(if (hub.starting) "Starting…" else "Waiting for Wi-Fi", color = ink, fontSize = 36.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text(hub.error ?: "Pocket Hub is on and returns by itself, on the same address, when the S4 is back on Wi-Fi. Paired browsers stay paired.",
+                    color = ink, fontSize = type.label, textAlign = TextAlign.Center)
+                PocketButton("Stop", ink) { PocketHub.stop(ctx) }
             } else {
                 Text("Off", color = ink, fontSize = 48.sp, fontWeight = FontWeight.Bold)
                 hub.error?.let { Text(it, color = ink, fontSize = type.label, textAlign = TextAlign.Center) }
-                PocketButton(if (hub.starting) "Starting…" else "Start", ink) { if (!hub.starting) PocketHub.start(ctx) }
+                PocketButton("Start", ink) { PocketHub.start(ctx) }
             }
             Column(Modifier.fillMaxWidth()) {
                 PocketDivider(ink)
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${sessions.size} paired " + if (sessions.size == 1) "browser" else "browsers", color = ink, fontSize = type.body,
+                    Text("${sessions.size} paired " + (if (sessions.size == 1) "browser" else "browsers") + (if (sessions.isNotEmpty()) " · stays paired for ${HubAuth.SESSION_TTL_MS / 86_400_000L} days of use" else ""), color = ink, fontSize = type.body,
                         modifier = Modifier.weight(1f))
                     if (sessions.isNotEmpty()) PocketButton("Revoke all", ink) { HubAuth.revokeAll(ctx) }
                 }
