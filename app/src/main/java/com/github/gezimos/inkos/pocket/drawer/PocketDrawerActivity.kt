@@ -1,6 +1,7 @@
 package com.github.gezimos.inkos.pocket.drawer
 
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -134,7 +135,18 @@ private fun DrawerScreen(ink: Color, paper: Color, pageSteps: Int, pageDir: () -
     val ctx = LocalContext.current
     val type = LocalPocketType.current
     var apps by remember { mutableStateOf<List<PocketDock.LaunchableApp>>(emptyList()) }
-    LaunchedEffect(Unit) { apps = withContext(Dispatchers.IO) { PocketDock.launchableApps(ctx) } }
+    LaunchedEffect(Unit) {
+        apps = withContext(Dispatchers.IO) {
+            // The vendor/AOSP Settings app is hidden: its entry is replaced by Pocket OS Settings.
+            val native = PocketDock.nativeSettings(ctx)?.component
+            val hidden = PocketDock.launchableApps(ctx).filter { a ->
+                a.component == native || a.component.packageName == "com.android.settings" ||
+                    a.label.trim().equals("settings", true) || a.label.trim().equals("setting", true)
+            }.map { it.component }.toSet()
+            val pocketSettings = PocketDock.LaunchableApp("Settings", ComponentName(ctx.packageName, com.github.gezimos.inkos.pocket.settings.PocketSettingsActivity::class.java.name))
+            listOf(pocketSettings) + PocketDock.launchableApps(ctx).filter { it.component !in hidden }
+        }
+    }
     var info by remember { mutableStateOf<PocketDock.LaunchableApp?>(null) }
     val grid = rememberLazyGridState()
     LaunchedEffect(pageSteps) { if (pageSteps > 0) page(grid, pageDir()) }
@@ -156,7 +168,11 @@ private fun DrawerScreen(ink: Color, paper: Color, pageSteps: Int, pageDir: () -
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.fillMaxWidth().combinedClickable(
-                        onClick = { PocketDock.start(ctx, app.component) },
+                        onClick = {
+                            if (app.component.className == com.github.gezimos.inkos.pocket.settings.PocketSettingsActivity::class.java.name)
+                                com.github.gezimos.inkos.pocket.settings.PocketSettingsActivity.start(ctx)
+                            else PocketDock.start(ctx, app.component)
+                        },
                         onLongClick = { info = app }
                     ).padding(4.dp)
                 ) {
