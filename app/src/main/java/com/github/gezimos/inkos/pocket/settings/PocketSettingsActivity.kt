@@ -420,6 +420,12 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
             ValueRow("Bluetooth", "›", ink) { open(ctx, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
             val battery = remember(resumeTick) { batteryText(ctx) }
             ValueRow("Battery", battery, ink) { open(ctx, Intent(Intent.ACTION_POWER_USAGE_SUMMARY), Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) }
+            // Direct links to single Android screens. The vendor's main Settings page draws too wide when started from Pocket OS,
+            // so the screens people need are one tap away without opening it.
+            ValueRow("Storage", "›", ink) { open(ctx, Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)) }
+            ValueRow("Date & time", "›", ink) { open(ctx, Intent(Settings.ACTION_DATE_SETTINGS)) }
+            ValueRow("Display", "›", ink) { open(ctx, Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
+            ValueRow("Apps", "›", ink) { open(ctx, Intent(Settings.ACTION_APPLICATION_SETTINGS)) }
             Header("Quick Controls", ink)
             ValueRow("Open dashboard", "›", ink, "Also: swipe down on Home.") { com.github.gezimos.inkos.pocket.quick.PocketQuickActivity.start(ctx) }
             Toggle("Show light controls expanded", cfg.quickExpanded, ink, "Minimized by default; the last choice is remembered.") { put("quick_expanded", it) }
