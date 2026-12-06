@@ -454,6 +454,24 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
                     "size override: ${forced ?: "none"} · Settings opens: $native"
             }
             ValueRow("Display check", null, ink, displayInfo)
+            // Settings launch test: every Settings-like screen on this device, opened with the chosen flags, to find the one that
+            // renders unclipped (and which launch mode keeps it that way). Nothing is saved unless "Use this" is tapped.
+            var clearTask by remember { mutableStateOf(false) }
+            val candidates = remember(resumeTick) { settingsCandidates(ctx) }
+            ValueRow("Launch mode", if (clearTask) "Fresh task" else "Standard", ink, "Tap to switch how the screens below are opened.") { clearTask = !clearTask }
+            candidates.forEach { c ->
+                ValueRow(c.first, "Open", ink, c.second.flattenToShortString()) {
+                    try {
+                        com.github.gezimos.inkos.pocket.system.SystemGuard.grantPass(ctx)
+                        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(c.second)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or (if (clearTask) Intent.FLAG_ACTIVITY_CLEAR_TASK else Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+                        ctx.startActivity(i)
+                    } catch (_: Exception) {
+                        try { ctx.startActivity(Intent().setComponent(c.second).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+                    }
+                }
+                ValueRow("   Use this for the Settings shortcut", "Save", ink) { PocketDock.assign(ctx, PocketDock.Slot.SETTINGS, c.second) }
+            }
             ValueRow("File access", if (files) "Allowed" else "Not allowed", ink, "Needed to find books, history and statistics.") {
                 ctx.findActivity()?.let { PocketAccess.request(it) }
             }
@@ -586,4 +604,16 @@ private fun ThemeOption(t: com.github.gezimos.inkos.pocket.growth.GrowthTheme, p
         }
         Text(if (selected) "●" else "○", color = ink, fontSize = type.body, modifier = Modifier.padding(start = 8.dp))
     }
+}
+
+/** Launcher entries labelled like Settings, every launcher activity of com.android.settings, and what ACTION_SETTINGS resolves to. */
+private fun settingsCandidates(ctx: Context): List<Pair<String, android.content.ComponentName>> {
+    val pm = ctx.packageManager
+    val out = LinkedHashMap<android.content.ComponentName, String>()
+    PocketDock.launchableApps(ctx).filter { it.label.contains("setting", true) || it.component.packageName == "com.android.settings" }
+        .forEach { out[it.component] = it.label }
+    pm.queryIntentActivities(Intent(Settings.ACTION_SETTINGS), 0).forEach {
+        out.putIfAbsent(android.content.ComponentName(it.activityInfo.packageName, it.activityInfo.name), "ACTION_SETTINGS: " + it.loadLabel(pm))
+    }
+    return out.map { it.value to it.key }
 }
