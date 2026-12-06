@@ -1,22 +1,32 @@
-# Pocket OS — Reader Edition (based on inkOS)
+# Pocket OS: product notes
 
-Pocket OS is a reading-first Android launcher for the XTEINK S4, built on
-[inkOS](https://github.com/gezimos/inkOS) by gezimos (GPLv3). inkOS's E-Ink and
-launcher infrastructure is kept; the Home screen is replaced by the Pocket OS Home.
+Pocket OS is a fork of inkOS (GPL-3.0, by gezimos) for the XTEINK S4. This file describes the current state of the fork. The upstream license and credits in LICENSE and README remain unchanged.
 
-## Sprint 1 changes
-- Branding: app name "Pocket OS", open-book launcher icon, user-visible "inkOS" text.
-- Home (`app/src/main/java/com/github/gezimos/inkos/pocket/`): battery status, recent-book
-  area (empty state until the Data Hub exists), large clock and date, four fixed shortcuts
-  Reader · Transfer · Files · Settings. Shortcuts resolve installed apps by visible label,
-  never by hardcoded package names; long-press a shortcut to choose its app. Settings opens
-  native Android settings. Long-press empty Home opens Pocket OS (launcher) settings.
-- Gestures, app drawer, settings, E-Ink handling: unchanged inkOS behaviour.
-- `BuildConfig.POCKET_HOME` switches back to the inkOS Home if needed.
+## Target
+- XTEINK S4: Android 11, armeabi-v7a, 480×800, 219 dpi.
+- Sideload only. No USB debugging required.
 
-## Builds
-`.github/workflows/pocket-apk.yml` builds a signed release APK on every push to `main`
-and publishes it as a pre-release. For update-compatible builds set repository secrets RELEASE_KEYSTORE_BASE64,
-RELEASE_KEYSTORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD. Without them each build uses a temporary key (installable, but not as an update).
+## What is in the build
+- **Home:** Pocket OS Home with a book carousel, a dashboard module (Checklist, To-Do or Notes), and a dock: Reader, Productivity, Hub, Settings and Apps. Physical Home key: short press is Back, long press opens the App Drawer.
+- **Read:** My Library (gallery or list), Reading Insights (Today, Stats, Calendar, Books, Growth), reading history from KOReader files (read-only).
+- **Reader:** books open in the default reader chosen in Settings. The native XTEINK reader and KOReader are both supported; other EPUB/PDF apps are listed when installed.
+- **Create:** Notes, Checklist and To-Do, Focus timer (only fully run sessions count).
+- **Grow:** Botanical Forest, Living Aquarium and Farmstead. Points come from Focus minutes and KOReader reading time. Weekly recaps are stored and can be shared.
+- **Connect:** Pocket Hub, an on-demand local web server bound to the Wi-Fi address. Pairing by code or QR. Starts when the screen opens, stops on leave, Stop, 3-minute idle lease or Wi-Fi loss.
+- **Settings:** Device, Applications, Pocket OS, System and More. Vendor Settings is hidden from the drawer; Pocket OS Settings replaces it.
+- **Setup:** first-run wizard (skippable, resumable). Optional KOReader installer.
 
-Licence: GPLv3 (inherited from inkOS). See LICENSE.
+## Status
+- Working in code, not yet verified on an S4: most features above.
+- Partially working: vendor Settings screen can draw clipped when opened from Pocket OS.
+- Unverified: KOReader release asset naming and checksum availability; the install path end to end.
+
+## Data
+- Local only. Notes, tasks and focus are in `pocket.db`. Preferences are in SharedPreferences.
+- KOReader data is read-only. Reading data is never copied or migrated.
+- No cloud service. Hub is local-only.
+
+## Build and release
+- GitHub Actions, workflow `.github/workflows/pocket-apk.yml`, stable release key.
+- Each push to main publishes a `pocket-build-N` pre-release with the APK.
+- Licensed sprite assets come from a private repository at build time and are not committed.

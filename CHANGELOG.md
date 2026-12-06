@@ -1,5 +1,27 @@
 # Changelog
 
+## Pocket OS 0.6-pocket.16 (build 22, CI run 22) - December 2026
+
+Pocket OS is a fork of inkOS for the XTEINK S4. Upstream entries below are kept unchanged.
+
+### Added
+- First-run device setup: Welcome, Wi-Fi check, reader choice, optional KOReader install, permissions, essentials and readiness. Each step is saved, skippable and replayable.
+- Optional KOReader installer: latest official release, 32-bit ARM APK, SHA-256 checked, installed through Android's installer.
+- Pocket OS Settings in four categories (Device, Applications, Pocket OS, System), with a Default reader page and "Try reading app".
+- Reset Pocket OS preferences, which keeps reading data, notes, tasks, growth progress and Hub pairings.
+- Six-page walkthrough, replayable from Settings.
+- Growth: Botanical Forest, Living Aquarium and Farmstead themes, with weekly recaps.
+- Pocket Hub: on-demand local web companion with pairing.
+
+### Changed
+- Pocket Hub web: paper-plane share icon, continuous book header, shared spacing tokens.
+- Vendor Settings is hidden from the app drawer; Pocket OS Settings opens in its place.
+- Setup and walkthrough copy shortened for the S4 screen.
+
+### Known limitations
+- The vendor Settings screen can draw clipped when opened from Pocket OS.
+- Setup, KOReader install, Settings and Hub have not been run on an S4 for this build.
+
 ## v0.6 - June 2026
 
 ### Fixes

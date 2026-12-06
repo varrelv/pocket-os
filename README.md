@@ -1,3 +1,20 @@
+# Pocket OS (Reader Edition)
+
+Pocket OS is a reading-first Android home screen for the XTEINK S4 (480×800 E-Ink, Android 11, 32-bit ARM). It is a fork of [inkOS](https://github.com/gezimos/inkOS) by gezimos, licensed under GPL-3.0. inkOS's E-Ink and launcher infrastructure is kept; Home is replaced with Pocket OS Home.
+
+- **Read:** your library, reading history from KOReader, Reading Insights, and a default reader of your choice (the native XTEINK reader works on its own).
+- **Create:** notes, checklist and a Focus timer.
+- **Grow:** a world that grows with completed Focus sessions and KOReader reading time, with weekly recaps.
+- **Connect:** Pocket Hub, an on-demand local web companion on the same Wi-Fi. Nothing is uploaded.
+
+Install by sideloading the APK from the [latest pre-release](https://github.com/varrelv/pocket-os/releases). Current version: 0.6-pocket.16. See [CHANGELOG.md](CHANGELOG.md) and [POCKET_OS.md](POCKET_OS.md).
+
+Not yet verified on device for this build. See the known limitations in the changelog.
+
+---
+
+## About inkOS (upstream)
+
 <div style="text-align: center;">
 	<img src="docs/img/inkos.svg" alt="inkOS logo" height="48">
 	<h2>inkOS - Text based & E-ink friendly Android Launcher </h2>
