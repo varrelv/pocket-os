@@ -81,6 +81,9 @@ import java.io.File
 class PocketSettingsActivity : com.github.gezimos.inkos.pocket.PocketActivity() {
     companion object {
         fun start(ctx: Context) = ctx.startActivity(Intent(ctx, PocketSettingsActivity::class.java))
+        /** Opens one section directly (e.g. "Growth Theme"). */
+        fun start(ctx: Context, section: String) = ctx.startActivity(Intent(ctx, PocketSettingsActivity::class.java)
+            .putExtra("section", section).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     val resumeTick = mutableIntStateOf(0)
@@ -92,7 +95,7 @@ class PocketSettingsActivity : com.github.gezimos.inkos.pocket.PocketActivity() 
         setContent {
             InkOSTheme {
                 ProvidePocketType {
-                    SettingsScreen(Theme.colors.text, Theme.colors.background, resumeTick.intValue) { finish() }
+                    SettingsScreen(Theme.colors.text, Theme.colors.background, resumeTick.intValue, intent.getStringExtra("section")) { finish() }
                 }
             }
         }
@@ -146,9 +149,9 @@ private fun OverviewGrid(ink: Color, open: (Int) -> Unit) {
 }
 
 @Composable
-private fun SettingsScreen(ink: Color, paper: Color, resumeTick: Int, onClose: () -> Unit) {
+private fun SettingsScreen(ink: Color, paper: Color, resumeTick: Int, initial: String? = null, onClose: () -> Unit) {
     val type = LocalPocketType.current
-    var section by remember { mutableIntStateOf(-1) }
+    var section by remember { mutableIntStateOf(SECTIONS.indexOf(initial)) }
     var sub by remember { mutableStateOf<String?>(null) }
     fun back() {
         when {
@@ -325,10 +328,21 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
             }
         }
         "Growth Theme" -> {
-            val current = remember(cfg) { com.github.gezimos.inkos.pocket.growth.GrowthTheme.selected(ctx) }
+            // One authoritative selection (GrowthThemeState): the card, its preview and every other screen update at once.
+            val current = com.github.gezimos.inkos.pocket.growth.rememberGrowthTheme()
+            val live = com.github.gezimos.inkos.pocket.growth.rememberLiveWorld()
+            val points = live?.world?.points ?: 0
+            val seed = remember { com.github.gezimos.inkos.pocket.growth.WorldStore.seed(ctx) }
+            Text("Your progress is shared by every theme. Switching never resets it.", color = ink, fontSize = LocalPocketType.current.caption,
+                modifier = Modifier.padding(bottom = 4.dp))
             com.github.gezimos.inkos.pocket.growth.GrowthTheme.entries.forEach { t ->
-                ThemeOption(t, t == current, ink, paper) { com.github.gezimos.inkos.pocket.growth.GrowthTheme.select(ctx, t) }
+                val preview = remember(t, points, seed, cfg) {
+                    com.github.gezimos.inkos.pocket.growth.GrowthWorld.build(t, points, seed, com.github.gezimos.inkos.pocket.growth.WorldStore.season(ctx))
+                }
+                ThemeOption(t, preview, t == current, ink, paper) { com.github.gezimos.inkos.pocket.growth.GrowthTheme.select(ctx, t) }
             }
+            Toggle("Seasons", com.github.gezimos.inkos.pocket.growth.WorldStore.seasonsOn(ctx), ink,
+                "Forest trees follow the calendar: blossom, summer green, autumn colour, winter snow.") { v -> put("world_seasons", v) }
         }
         "App Drawer" -> {
             Toggle("Search bar", prefs.appDrawerSearchEnabled, ink) { v -> edit { appDrawerSearchEnabled = v } }
@@ -515,22 +529,23 @@ private fun openOriginalLauncher(ctx: Context) {
     }
 }
 
-/** Growth theme choice: preview illustration, name, short description, selection state. */
+/** Growth theme choice: preview of the user's own world in this theme, name, short description, selection state. */
 @Composable
-private fun ThemeOption(t: com.github.gezimos.inkos.pocket.growth.GrowthTheme, selected: Boolean, ink: Color, paper: Color, onClick: () -> Unit) {
+private fun ThemeOption(t: com.github.gezimos.inkos.pocket.growth.GrowthTheme, preview: com.github.gezimos.inkos.pocket.growth.GrowthWorld.State,
+                        selected: Boolean, ink: Color, paper: Color, onClick: () -> Unit) {
     val type = LocalPocketType.current
     Row(
         Modifier.fillMaxWidth().padding(vertical = 6.dp)
-            .border(if (selected) 2.dp else com.github.gezimos.inkos.pocket.PocketTokens.hairline, ink,
+            .border(if (selected) 3.dp else com.github.gezimos.inkos.pocket.PocketTokens.hairline, ink,
                 androidx.compose.foundation.shape.RoundedCornerShape(com.github.gezimos.inkos.pocket.PocketTokens.radius))
             .clickable(onClick = onClick).padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        com.github.gezimos.inkos.pocket.growth.GrowthScene(t, com.github.gezimos.inkos.pocket.growth.GrowthKind.READING, stage = 3, unlocked = 5,
-            ink = ink, paper = paper, modifier = Modifier.width(110.dp).height(80.dp))
+        com.github.gezimos.inkos.pocket.growth.WorldImage(preview, ink, paper, Modifier.width(128.dp))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(t.label, color = ink, fontSize = type.body, fontWeight = FontWeight.Bold)
             Text(t.description, color = ink, fontSize = type.caption)
+            if (selected) Text("Selected · " + preview.stageName, color = ink, fontSize = type.caption, fontWeight = FontWeight.Bold)
         }
         Text(if (selected) "●" else "○", color = ink, fontSize = type.body, modifier = Modifier.padding(start = 8.dp))
     }

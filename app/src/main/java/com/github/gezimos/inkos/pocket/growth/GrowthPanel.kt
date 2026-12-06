@@ -42,8 +42,7 @@ fun GrowthPanel(g: GrowthState, theme: GrowthTheme, ink: Color, paper: Color, mo
     val unit = if (g.kind == GrowthKind.READING) "reading" else "focus"
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(GrowthNames.world(theme, g.kind).uppercase(), color = PocketTokens.secondary(ink), fontSize = type.caption, fontWeight = FontWeight.Bold)
-        GrowthScene(theme, g.kind, g.stage, g.unlocked, ink, paper,
-            Modifier.fillMaxWidth().height(190.dp).padding(vertical = 6.dp))
+        WorldOrScene(g, theme, ink, paper, Modifier.height(190.dp).padding(vertical = 6.dp))
         Text(GrowthNames.stage(theme, g.stage), color = ink, fontSize = type.heading, fontWeight = FontWeight.Bold)
         if (g.stage < GrowthRules.STAGE_POINTS.size - 1) {
             PocketProgress(g.stageProgress, ink, Modifier.fillMaxWidth(0.7f).padding(top = 8.dp))
@@ -126,7 +125,7 @@ fun hm(minutes: Int): String = when {
 fun GrowthHeader(g: GrowthState, theme: GrowthTheme, ink: Color, paper: Color, sceneHeight: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
     val type = LocalPocketType.current
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        GrowthScene(theme, g.kind, g.stage, g.unlocked, ink, paper, Modifier.fillMaxWidth().height(sceneHeight))
+        WorldOrScene(g, theme, ink, paper, Modifier.height(sceneHeight))
         Text(GrowthNames.stage(theme, g.stage), color = ink, fontSize = type.heading, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 4.dp))
         if (g.stage < GrowthRules.STAGE_POINTS.size - 1) {
@@ -149,4 +148,14 @@ fun WeeklyBars(g: GrowthState, ink: Color, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/** The shared Growth world when the sprite set is bundled; otherwise the per-activity line-art scene. */
+@Composable
+fun WorldOrScene(g: GrowthState, theme: GrowthTheme, ink: Color, paper: Color, modifier: Modifier) {
+    val live = rememberLiveWorld()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val sprites = remember { WorldRenderer.available(ctx) }
+    if (sprites && live != null) WorldImage(live.world, ink, paper, modifier)
+    else GrowthScene(theme, g.kind, g.stage, g.unlocked, ink, paper, modifier.fillMaxWidth())
 }

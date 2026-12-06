@@ -99,6 +99,12 @@
         </activity>
 
         <activity
+            android:name="com.github.gezimos.inkos.pocket.growth.GrowthWorldActivity"
+            android:configChanges="uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
+        <activity
             android:name="com.github.gezimos.inkos.pocket.insights.PocketInsightsActivity"
             android:configChanges="uiMode"
             android:excludeFromRecents="true"

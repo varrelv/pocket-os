@@ -13,6 +13,10 @@
   PH.routes.productivity = function (ctx, el) {
     if (ctx.q.tab) prod.tab = ctx.q.tab;
     el.innerHTML = '<h1 class="h-display">Productivity</h1>' +
+      '<div data-recap></div><div class="mt" data-world></div>' +
+      '<div class="shortcuts mt" role="navigation" aria-label="Productivity shortcuts">' +
+      [['notes', 'note', 'Notes'], ['tasks', 'checks', 'Checklist'], ['focus', 'timer', 'Focus']].map(function (s) { return '<button class="shortcut" data-sc="' + s[0] + '"><span class="c">' + icon(s[1]) + '</span>' + s[2] + '</button>'; }).join('') +
+      '<a class="shortcut" href="#/reading"><span class="c">' + icon('bars') + '</span>Reading Stats</a></div>' +
       '<div class="seg mt" data-tabs><button data-t="notes">Notes</button><button data-t="tasks">Checklist</button><button data-t="focus">Focus</button></div><div data-body class="mt"></div>';
     var body = PH.$('[data-body]', el);
     function show() {
@@ -22,6 +26,8 @@
       ({ notes: notes, tasks: tasks, focus: focus })[prod.tab](body);
     }
     PH.$$('[data-t]', el).forEach(function (t) { t.onclick = function () { prod.tab = t.getAttribute('data-t'); show(); }; });
+    PH.$$('[data-sc]', el).forEach(function (t) { t.onclick = function () { prod.tab = t.getAttribute('data-sc'); show(); PH.$('[data-tabs]', el).scrollIntoView({ behavior: 'smooth', block: 'start' }); }; });
+    if (PH.worldHero) { PH.worldHero(PH.$('[data-world]', el), { links: false }); PH.recapPrompt(PH.$('[data-recap]', el)); }
     show();
   };
 

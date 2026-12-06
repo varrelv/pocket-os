@@ -147,6 +147,57 @@ object KoStats {
             booksByDay.mapValues { it.value.toList() }, System.currentTimeMillis())
     }
 
+    data class WeekBook(val id: Long, val title: String, val authors: String?, val totalPages: Int?, val seconds: Long, val pages: Int, val firstEver: LocalDate)
+    data class RangeStats(val days: Map<LocalDate, Long>, val totalSeconds: Long, val pages: Int, val books: List<WeekBook>, val firstData: LocalDate?)
+
+    /**
+     * Reading between two dates (inclusive, local time zone), straight from KOReader's page records.
+     * Identical records are counted once; a record belongs to the day it started on.
+     */
+    @Synchronized
+    fun range(ctx: Context, from: LocalDate, to: LocalDate): RangeStats? {
+        if (!PocketAccess.hasAllFiles(ctx)) return null
+        val src = findDatabase() ?: return null
+        val zone = ZoneId.systemDefault()
+        val start = from.atStartOfDay(zone).toEpochSecond()
+        val end = to.plusDays(1).atStartOfDay(zone).toEpochSecond()
+        return try {
+            val copy = snapshot(ctx, src)
+            SQLiteDatabase.openDatabase(copy.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                val seen = HashSet<Triple<Long, Long, Long>>()
+                val days = HashMap<LocalDate, Long>()
+                val pages = HashSet<Long>()
+                val perBook = HashMap<Long, Pair<Long, HashSet<Long>>>()
+                var total = 0L
+                db.rawQuery("SELECT id_book, page, start_time, duration FROM page_stat_data WHERE start_time >= ? AND start_time < ? ORDER BY start_time",
+                    arrayOf(start.toString(), end.toString())).use { c ->
+                    while (c.moveToNext()) {
+                        val book = c.getLong(0); val page = c.getLong(1); val st = c.getLong(2); val dur = c.getLong(3).coerceAtLeast(0)
+                        if (!seen.add(Triple(book, page, st))) continue
+                        val d = Instant.ofEpochSecond(st).atZone(zone).toLocalDate()
+                        days[d] = (days[d] ?: 0L) + dur
+                        total += dur
+                        pages.add((book shl 32) xor page)
+                        val cur = perBook.getOrPut(book) { 0L to HashSet() }
+                        cur.second.add(page)
+                        perBook[book] = (cur.first + dur) to cur.second
+                    }
+                }
+                val books = ArrayList<WeekBook>()
+                for ((id, v) in perBook) {
+                    db.rawQuery("SELECT b.title, b.authors, b.pages, (SELECT MIN(start_time) FROM page_stat_data WHERE id_book = b.id) FROM book b WHERE b.id = ?", arrayOf(id.toString())).use { c ->
+                        if (c.moveToFirst()) books += WeekBook(id, c.getString(0)?.takeIf { it.isNotBlank() } ?: "Untitled",
+                            c.getString(1)?.takeIf { it.isNotBlank() && it != "N/A" }, if (c.isNull(2)) null else c.getInt(2).takeIf { it > 0 },
+                            v.first, v.second.size, Instant.ofEpochSecond(c.getLong(3)).atZone(zone).toLocalDate())
+                    }
+                }
+                val first = db.rawQuery("SELECT MIN(start_time) FROM page_stat_data", null).use { c ->
+                    if (c.moveToFirst() && !c.isNull(0)) Instant.ofEpochSecond(c.getLong(0)).atZone(zone).toLocalDate() else null }
+                RangeStats(days, total, pages.size, books.sortedByDescending { it.seconds }, first)
+            }
+        } catch (_: Throwable) { null }
+    }
+
     /** Sessions per day, for the "Today" view (derived, see [SESSION_GAP_S]). */
     fun formatDuration(seconds: Long): String {
         val m = seconds / 60

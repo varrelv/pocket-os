@@ -86,16 +86,8 @@
             : '<div class="faint mt" style="font-size:12px;font-weight:650">Last read ' + PH.ago(b.lastRead) + '</div>') +
           '</div></a>';
       }
-      // growth
-      var g = o.growth || {}, gr = g.reading, gf = g.focus;
-      if (gr || gf) {
-        var main = gr || gf;
-        h += '<div class="h-section"><h2>My growth</h2><a href="#/growth">Details</a></div>' +
-          '<a class="glass growth tap" href="#/growth" style="display:block"><div class="scene"><img alt="' + esc(main.world) + '" src="' + sceneUrl(main.kind, 720) + '" data-hide-on-error></div>' +
-          '<div class="body"><div class="eyebrow">' + esc(main.world) + '</div><div class="stage">' + esc(main.stageName) + '</div>' +
-          (main.nextStageName ? '<div class="bar y mt"><i style="width:' + Math.round(main.stageProgress * 100) + '%"></i></div><div class="faint" style="font-size:13px;margin-top:6px">' + main.pointsToNext + ' growth points to ' + esc(main.nextStageName.toLowerCase()) + '</div>' : '<div class="faint">Fully grown</div>') +
-          '<div class="split"><div><div class="k">Reading</div><div class="v">' + (gr ? gr.points + ' pts' : '–') + '</div></div><div><div class="k">Focus</div><div class="v">' + (gf ? gf.points + ' pts' : '–') + '</div></div></div></div></a>';
-      }
+      // growth world (drawn from the state the S4 built) + gentle recap prompt
+      h += '<div data-recap></div><div class="h-section"><h2>My world</h2><a href="#/growth">Details</a></div><div data-world></div>';
       h += '</div><div>';
       // quick actions
       h += '<div class="h-section"><h2>Quick actions</h2></div><div class="quick">' +
@@ -111,6 +103,7 @@
         : '<div class="glass empty">Nothing yet. Read, focus or write a note on the S4.</div>';
       h += '</div></div>';
       body.innerHTML = h;
+      if (PH.worldHero) { PH.worldHero(PH.$('[data-world]', body), {}); PH.recapPrompt(PH.$('[data-recap]', body)); }
       PH.$$('[data-hl]', body).forEach(function (n) { n.onclick = function () { PH.openHighlight(n.getAttribute('data-hl'), o.highlights); }; });
       PH.$$('[data-qa]', body).forEach(function (n) { n.onclick = function () { PH.quick(n.getAttribute('data-qa')); }; });
     }).catch(function (e) { body.innerHTML = PH.errorBox(e, true); var r = PH.$('[data-retry]', body); if (r) r.onclick = PH.route; });

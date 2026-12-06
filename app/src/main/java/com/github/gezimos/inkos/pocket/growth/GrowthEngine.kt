@@ -26,8 +26,11 @@ data class GrowthState(
     val pointsToNext: Int,
     val milestones: List<Milestone>,
     val dayLevels: Map<LocalDate, Int>, // 0..3, for calendar indicators
-    val weeklyPoints: List<Pair<LocalDate, Int>> // last 8 weeks (week start → points earned), for history
+    val weeklyPoints: List<Pair<LocalDate, Int>>, // last 8 weeks (week start → points earned), for history
+    val todayPoints: Int = 0      // points earned on the computation day (for "what changed today")
 ) {
+    /** Points earned in the current Monday–Sunday week. */
+    val weekPoints: Int get() = weeklyPoints.lastOrNull()?.second ?: 0
     val unlocked: Int get() = milestones.count { it.achievedOn != null }
     val nextMilestone: Milestone? get() = milestones.firstOrNull { it.achievedOn == null }
     val isEmpty: Boolean get() = totalMinutes == 0
@@ -113,6 +116,7 @@ object GrowthRules {
         val defs = if (kind == GrowthKind.READING) READING else FOCUS
         val achieved = arrayOfNulls<LocalDate>(defs.size)
         val acc = Acc()
+        var todayEarned = 0
         val weekDays = HashMap<LocalDate, Int>()
         val weekPoints = HashMap<LocalDate, Int>()
         fun weekOf(d: LocalDate) = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -131,6 +135,7 @@ object GrowthRules {
                 if (n == STEADY_WEEK_DAYS) { acc.steadyWeeks += 1; earned += STEADY_WEEK_BONUS }
             }
             weekPoints[wk] = (weekPoints[wk] ?: 0) + earned
+            if (d == today) todayEarned = earned
             defs.forEachIndexed { i, def -> if (achieved[i] == null && def.test(acc)) achieved[i] = d }
         }
         val points = acc.minutes + acc.days * DAY_BONUS + acc.steadyWeeks * STEADY_WEEK_BONUS
@@ -159,7 +164,8 @@ object GrowthRules {
             pointsToNext = toNext,
             milestones = defs.mapIndexed { i, d -> Milestone(d.id, d.title, achieved[i]) },
             dayLevels = days.mapValues { level(kind, it.value) }.filterValues { it > 0 },
-            weeklyPoints = weekly
+            weeklyPoints = weekly,
+            todayPoints = todayEarned
         )
     }
 }

@@ -18,3 +18,6 @@ directions
 architecture
 *.keystore
 *.jks
+
+# licensed sprites are generated in CI from the private pocket-assets repo
+app/src/main/assets/world/

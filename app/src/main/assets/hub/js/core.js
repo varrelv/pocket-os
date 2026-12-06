@@ -256,7 +256,7 @@ PH.parseHash = function () {
 };
 PH.go = function (path) { location.hash = '#/' + path; };
 PH.section = function (name) {
-  return { overview: 'overview', reading: 'reading', book: 'reading', growth: 'overview', highlights: 'highlights', productivity: 'productivity', note: 'productivity', files: 'files', settings: '' }[name] || '';
+  return { overview: 'overview', reading: 'reading', book: 'reading', growth: 'overview', recaps: 'overview', recap: 'overview', recaps: 'overview', recap: 'overview', highlights: 'highlights', productivity: 'productivity', note: 'productivity', files: 'files', settings: '' }[name] || '';
 };
 
 /* Missing cover images fall back to the typographic placeholder (no inline handlers: CSP blocks them). */

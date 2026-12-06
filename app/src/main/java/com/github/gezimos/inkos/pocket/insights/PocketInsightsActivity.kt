@@ -222,7 +222,7 @@ private fun TodaysGrowthSection(data: InsightsData, ink: Color, paper: Color) {
     val ctx = LocalContext.current
     val type = LocalPocketType.current
     val cfg = rememberPocketConfig()
-    val theme = remember(cfg) { GrowthTheme.selected(ctx) }
+    val theme = com.github.gezimos.inkos.pocket.growth.rememberGrowthTheme()
     val g = remember(data) { GrowthData.readingState(data).also { com.github.gezimos.inkos.pocket.growth.GrowthCache.storeReading(ctx, it) } }
     val today = LocalDate.now()
     val d = data.days[today]
@@ -278,7 +278,7 @@ private fun StatsSection(data: InsightsData, ink: Color, paper: Color) {
             Metric("${data.longestStreak} d", "longest streak", ink)
         }
         Spacer(Modifier.height(20.dp))
-        MilestoneList(GrowthData.readingState(data), GrowthTheme.selected(LocalContext.current), ink)
+        MilestoneList(GrowthData.readingState(data), com.github.gezimos.inkos.pocket.growth.rememberGrowthTheme(), ink)
     }
 }
 
@@ -288,7 +288,7 @@ private fun CalendarSection(data: InsightsData, ink: Color, paper: Color) {
     val type = LocalPocketType.current
     val cfg = rememberPocketConfig()
     val ctx = LocalContext.current
-    val theme = remember(cfg) { GrowthTheme.selected(ctx) }
+    val theme = com.github.gezimos.inkos.pocket.growth.rememberGrowthTheme()
     val today = LocalDate.now()
     var month by remember { mutableStateOf(YearMonth.from(today)) }
     var selected by remember { mutableStateOf(today) }

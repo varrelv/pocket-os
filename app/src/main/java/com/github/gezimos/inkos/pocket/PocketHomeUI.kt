@@ -329,7 +329,7 @@ private fun EmptyFrame(ink: Color, title: String, body: String, action: String, 
 private fun HomeGrowthIndicator(ink: Color, paper: Color) {
     val ctx = LocalContext.current
     val cfg = rememberPocketConfig()
-    val theme = remember(cfg) { com.github.gezimos.inkos.pocket.growth.GrowthTheme.selected(ctx) }
+    val theme = com.github.gezimos.inkos.pocket.growth.rememberGrowthTheme()
     val snap by com.github.gezimos.inkos.pocket.growth.GrowthCache.snapshot.collectAsState()
     val recent by PocketStore.recent.collectAsState()
     androidx.compose.runtime.LaunchedEffect(recent) {

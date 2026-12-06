@@ -132,6 +132,12 @@ class HubApi(private val ctx: Context) {
             method == "POST" && p == "/api/v1/gamification/theme" -> setTheme(r)
             method == "GET" && p == "/api/v1/gamification/milestones" -> json(milestones())
             method == "GET" && p == "/api/v1/gamification/scene.png" -> scene(r)
+            // Growth world (canonical state built on the S4) and Weekly Recaps
+            method == "GET" && p == "/api/v1/world" -> json(world())
+            method == "GET" && p == "/api/v1/world/manifest" -> worldFile("manifest.json")
+            method == "GET" && p == "/api/v1/world/asset" -> worldFile(r.query["p"] ?: "")
+            method == "GET" && p == "/api/v1/recaps" -> json(recaps())
+            method == "GET" && seg.size == 2 && seg[0] == "recaps" -> recap(seg[1])
             // Files
             method == "GET" && p == "/api/v1/files" -> files(r)
             method == "GET" && p == "/api/v1/files/recent" -> json(recentFiles(r.query["q"]))
@@ -544,6 +550,49 @@ class HubApi(private val ctx: Context) {
         return JSONObject().put("reading", arr(GrowthCache.reading(app))).put("focus", arr(GrowthCache.focus(app)))
     }
 
+    // ---------- growth world & weekly recaps ----------
+
+    private fun world(): JSONObject {
+        val live = com.github.gezimos.inkos.pocket.growth.WorldStore.refresh(app)
+        val o = com.github.gezimos.inkos.pocket.growth.WorldStore.liveJson(live)
+            .put("sprites", com.github.gezimos.inkos.pocket.growth.WorldRenderer.available(app))
+            .put("seasons", com.github.gezimos.inkos.pocket.growth.WorldStore.seasonsOn(app))
+        val last = com.github.gezimos.inkos.pocket.growth.RecapWeeks.lastComplete(LocalDate.now())
+        o.put("lastWeek", last.toString())
+        return o
+    }
+
+    private val WORLD_PATH = Regex("^(manifest\\.json|color/[a-z]+(/[a-z])?/[A-Za-z0-9_.-]+\\.png)$")
+
+    /** Licensed sprites are only served to paired browsers (never public), colour set only. */
+    private fun worldFile(rel: String): HubResponse {
+        if (!WORLD_PATH.matches(rel) || rel.contains("..")) return err(404, "Not found")
+        val bytes = try { app.assets.open("world/$rel").use { it.readBytes() } } catch (_: Exception) { return err(404, "Not found") }
+        return HubResponse(200, if (rel.endsWith(".json")) "application/json; charset=utf-8" else "image/png", bytes,
+            headers = mapOf("Cache-Control" to "private, max-age=86400"))
+    }
+
+    private fun recaps(): JSONObject {
+        runCatching { com.github.gezimos.inkos.pocket.growth.RecapStore.ensure(app) }
+        val a = JSONArray()
+        com.github.gezimos.inkos.pocket.growth.RecapStore.list(app).forEach { r ->
+            a.put(JSONObject().put("week", r.optString("week")).put("weekEnd", r.optString("weekEnd"))
+                .put("reading", r.opt("reading") ?: JSONObject.NULL).put("growth", r.optJSONObject("growth")?.let { g ->
+                    JSONObject().put("weekPoints", g.optInt("weekPoints")).put("stageName", g.optString("stageName")).put("theme", g.optString("theme")) } ?: JSONObject.NULL)
+                .put("books", r.optJSONArray("books")?.length() ?: 0).put("partialFrom", r.optString("partialFrom").ifBlank { null } ?: JSONObject.NULL))
+        }
+        val today = LocalDate.now()
+        return JSONObject().put("recaps", a).put("lastComplete", com.github.gezimos.inkos.pocket.growth.RecapWeeks.lastComplete(today).toString())
+            .put("currentWeek", com.github.gezimos.inkos.pocket.growth.RecapWeeks.weekStart(today).toString())
+    }
+
+    private fun recap(week: String): HubResponse {
+        val d = runCatching { LocalDate.parse(week) }.getOrNull() ?: return err(404, "Not found")
+        val r = com.github.gezimos.inkos.pocket.growth.RecapStore.forWeek(app, d)
+            ?: return err(409, "This week isn't over yet. Its recap is prepared after Sunday.")
+        return json(r)
+    }
+
     /** The S4's own scene art as PNG, so the web shows exactly the device's world. */
     private fun scene(r: HubRequest): HubResponse {
         val kind = if (r.query["kind"] == "focus") GrowthKind.FOCUS else GrowthKind.READING
@@ -552,6 +601,18 @@ class HubApi(private val ctx: Context) {
         val h = w * 9 / 16
         val paper = when (r.query["bg"]) { "yellow" -> Color(0xFFEDB953); "transparent" -> Color.Transparent; else -> Color.White }
         val theme = GrowthTheme.entries.firstOrNull { it.id == r.query["theme"] } ?: GrowthTheme.selected(app)
+        if (com.github.gezimos.inkos.pocket.growth.WorldRenderer.available(app)) {
+            val live = com.github.gezimos.inkos.pocket.growth.WorldStore.rebuild(app, GrowthTheme.selected(app))
+                ?: com.github.gezimos.inkos.pocket.growth.WorldStore.refresh(app)
+            val state = if (theme == live.world.theme) live.world else
+                com.github.gezimos.inkos.pocket.growth.GrowthWorld.build(theme, live.world.points, live.world.seed, live.world.season)
+            val b = com.github.gezimos.inkos.pocket.growth.WorldRenderer.render(app, state, eink = false)
+            if (b != null) {
+                val big = com.github.gezimos.inkos.pocket.growth.WorldRenderer.scaled(b, (w / com.github.gezimos.inkos.pocket.growth.GrowthWorld.W).coerceIn(1, 4))
+                val out = ByteArrayOutputStream(); big.compress(Bitmap.CompressFormat.PNG, 100, out); if (big !== b) big.recycle()
+                return HubResponse(200, "image/png", out.toByteArray())
+            }
+        }
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp.asImageBitmap())
         CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, canvas, Size(w.toFloat(), h.toFloat())) {

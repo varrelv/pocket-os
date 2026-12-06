@@ -26,13 +26,13 @@ import kotlin.random.Random
  *
  * Reading and Focus share the selected world but grow different subjects, so they stay recognisable:
  *  Forest: broadleaf tree (Reading) / pine (Focus). Aquarium: plant garden (Reading) / coral reef (Focus).
- *  Cosmic: constellation with a ringed planet (Reading) / a moon and its orbit (Focus).
+ *  Farm: a barn with grazing sheep (Reading) / a fenced paddock with hens (Focus).
  */
 object GrowthNames {
     fun stage(theme: GrowthTheme, stage: Int): String = when (theme) {
         GrowthTheme.FOREST -> listOf("Seed", "Sprout", "Sapling", "Young tree", "Mature tree", "Flourishing forest")
         GrowthTheme.AQUARIUM -> listOf("Empty aquarium", "First plant", "First fish", "Growing school", "Decorated reef", "Thriving aquarium")
-        GrowthTheme.COSMIC -> listOf("First star", "Starfield", "Constellation", "Planets", "Nebula", "Expanding universe")
+        GrowthTheme.FARM -> listOf("Empty field", "First resident", "Small farm", "Growing farm", "Thriving farm", "Flourishing farmstead")
     }[stage.coerceIn(0, 5)]
 
     /** What each unlocked milestone adds to the world, in unlock order. */
@@ -41,15 +41,14 @@ object GrowthNames {
             "a young birch", "tall grass", "a second bird", "more flowers", "a mossy rock", "a far hill")
         GrowthTheme.AQUARIUM -> listOf("a round fish", "seagrass", "a shell", "a long fish", "bubbles", "a stone",
             "a striped fish", "a starfish", "more seagrass", "a small fish", "a crab", "a second shell", "a pair of fish")
-        GrowthTheme.COSMIC -> listOf("a bright star", "a small constellation", "a planet", "a comet", "a star cluster",
-            "a crescent moon", "a ringed planet", "a second constellation", "a distant galaxy", "a shooting star",
-            "a twin star", "a dwarf planet", "a nebula cloud")
+        GrowthTheme.FARM -> listOf("a chick", "flowers", "a fence", "a piglet", "a hay bale", "a lamb", "a duck",
+            "a calf", "a butterfly", "a goat", "a rabbit", "a pony", "a cat")
     }.let { it[index % it.size] }
 
     fun world(theme: GrowthTheme, kind: GrowthKind): String = when (theme) {
         GrowthTheme.FOREST -> if (kind == GrowthKind.READING) "Reading grove" else "Focus grove"
         GrowthTheme.AQUARIUM -> if (kind == GrowthKind.READING) "Reading garden" else "Focus reef"
-        GrowthTheme.COSMIC -> if (kind == GrowthKind.READING) "Reading sky" else "Focus sky"
+        GrowthTheme.FARM -> if (kind == GrowthKind.READING) "Reading meadow" else "Focus paddock"
     }
 }
 
@@ -64,7 +63,7 @@ fun DrawScope.drawGrowthScene(theme: GrowthTheme, kind: GrowthKind, stage: Int, 
     when (theme) {
         GrowthTheme.FOREST -> forest(p, kind, stage.coerceIn(0, 5), unlocked)
         GrowthTheme.AQUARIUM -> aquarium(p, kind, stage.coerceIn(0, 5), unlocked)
-        GrowthTheme.COSMIC -> cosmic(p, kind, stage.coerceIn(0, 5), unlocked)
+        GrowthTheme.FARM -> farm(p, kind, stage.coerceIn(0, 5), unlocked)
     }
 }
 
@@ -86,7 +85,13 @@ fun GrowthGlyph(theme: GrowthTheme, level: Int, ink: Color, paper: Color, modifi
                 if (level >= 3) drawCircle(ink, s * 0.20f, Offset(c.x, c.y - s * 0.28f))
             }
             GrowthTheme.AQUARIUM -> fish(p, c, s * 0.9f, facingRight = true, variant = 0, filled = level >= 3, stripes = level == 2)
-            GrowthTheme.COSMIC -> star(p, c, s * 0.5f, filled = level >= 2, points = if (level >= 3) 5 else 4)
+            GrowthTheme.FARM -> {
+                // egg → chick → hen, as a simple outline
+                val r = s * (0.22f + 0.06f * level)
+                drawOval(if (level >= 3) ink else paper, Offset(c.x - r, c.y - r * 0.9f), Size(r * 2, r * 1.9f))
+                drawOval(ink, Offset(c.x - r, c.y - r * 0.9f), Size(r * 2, r * 1.9f), style = Stroke(p.w))
+                if (level >= 2) drawCircle(if (level >= 3) paper else ink, p.u * 1.2f, Offset(c.x + r * 0.35f, c.y - r * 0.3f))
+            }
         }
     }
 }
@@ -343,68 +348,50 @@ private fun DrawScope.constellation(p: Pen, pts: List<Offset>, r: Float) {
     pts.forEachIndexed { i, o -> star(p, o, r * (if (i % 2 == 0) 1f else 0.75f), filled = true) }
 }
 
-private fun DrawScope.cosmic(p: Pen, kind: GrowthKind, stage: Int, unlocked: Int) {
+private fun DrawScope.farm(p: Pen, kind: GrowthKind, stage: Int, unlocked: Int) {
     val w = size.width; val h = size.height
-    val rng = Random(41 + kind.ordinal)
-    val cx = w * 0.5f; val cy = h * 0.5f
-    // Faint dots: more of them as the sky fills.
-    val dots = 6 + stage * 8 + unlocked * 2
-    repeat(dots) { drawCircle(p.ink.copy(alpha = 0.5f), p.u * (0.6f + rng.nextFloat() * 0.7f), Offset(w * rng.nextFloat(), h * rng.nextFloat())) }
-
-    // Stage subject. Reading: constellation + ringed planet. Focus: a moon with its orbit.
-    star(p, Offset(cx, cy - h * 0.05f), h * 0.09f, filled = stage >= 1, points = 4)
-    if (stage >= 1) for (k in 0 until 5) star(p, Offset(w * (0.2f + 0.15f * k), h * (0.2f + 0.12f * ((k * 3) % 5))), h * 0.025f, filled = k % 2 == 0)
+    val ground = h * 0.78f
+    drawLine(p.ink, Offset(0f, ground), Offset(w, ground), p.w)
+    // Fence along the back from stage 1.
+    if (stage >= 1) {
+        val fy = ground - h * 0.16f
+        drawLine(p.ink, Offset(w * 0.04f, fy), Offset(w * 0.96f, fy), p.thin)
+        drawLine(p.ink, Offset(w * 0.04f, fy + h * 0.07f), Offset(w * 0.96f, fy + h * 0.07f), p.thin)
+        var x = w * 0.04f
+        while (x <= w * 0.97f) { drawLine(p.ink, Offset(x, fy - h * 0.03f), Offset(x, ground), p.thin); x += w * 0.08f }
+    }
+    // Barn from stage 2.
     if (stage >= 2) {
-        val pts = if (kind == GrowthKind.READING)
-            listOf(Offset(cx - w * 0.3f, cy + h * 0.25f), Offset(cx - w * 0.18f, cy + h * 0.12f), Offset(cx - w * 0.05f, cy + h * 0.2f), Offset(cx + w * 0.07f, cy + h * 0.08f), Offset(cx + w * 0.2f, cy + h * 0.18f))
-        else listOf(Offset(cx - w * 0.28f, cy - h * 0.3f), Offset(cx - w * 0.16f, cy - h * 0.2f), Offset(cx - w * 0.2f, cy - h * 0.05f), Offset(cx - w * 0.06f, cy - h * 0.32f))
-        constellation(p, pts, h * 0.035f)
+        val bx = if (kind == GrowthKind.READING) w * 0.18f else w * 0.72f
+        val bw = h * 0.36f; val bh = h * 0.3f
+        drawRect(p.paper, Offset(bx - bw / 2, ground - bh), Size(bw, bh))
+        drawRect(p.ink, Offset(bx - bw / 2, ground - bh), Size(bw, bh), style = Stroke(p.w))
+        val roof = Path().apply { moveTo(bx - bw * 0.6f, ground - bh); lineTo(bx, ground - bh * 1.6f); lineTo(bx + bw * 0.6f, ground - bh); close() }
+        drawPath(roof, if (stage >= 4) p.mid else p.paper); drawPath(roof, p.ink, style = Stroke(p.w))
+        drawRect(p.ink, Offset(bx - bw * 0.18f, ground - bh * 0.6f), Size(bw * 0.36f, bh * 0.6f), style = Stroke(p.thin))
     }
-    if (stage >= 3) {
-        if (kind == GrowthKind.READING) planet(p, Offset(w * 0.78f, h * 0.3f), h * 0.09f, ring = true, filled = stage >= 5)
-        else {
-            val mc = Offset(w * 0.76f, h * 0.36f)
-            drawOval(p.ink.copy(alpha = 0.5f), Offset(mc.x - h * 0.22f, mc.y - h * 0.08f), Size(h * 0.44f, h * 0.16f), style = Stroke(p.thin, pathEffect = PathEffect.dashPathEffect(floatArrayOf(p.u * 3, p.u * 3))))
-            planet(p, mc, h * 0.07f, ring = false, filled = stage >= 5)
-            drawCircle(p.ink, h * 0.018f, Offset(mc.x + h * 0.2f, mc.y + h * 0.04f))
+    // Animals: woolly sheep (Reading) or round hens (Focus); more with each stage and milestone.
+    val n = (stage + unlocked / 2).coerceAtMost(9)
+    for (i in 0 until n) {
+        val x = w * (0.32f + (i % 5) * 0.12f) + (i / 5) * w * 0.06f
+        val y = ground - h * 0.02f - (i / 5) * h * 0.05f
+        if (kind == GrowthKind.READING) {
+            val r = h * 0.055f
+            drawOval(if (i % 3 == 0) p.tint else p.paper, Offset(x - r * 1.3f, y - r * 1.7f), Size(r * 2.6f, r * 1.6f))
+            drawOval(p.ink, Offset(x - r * 1.3f, y - r * 1.7f), Size(r * 2.6f, r * 1.6f), style = Stroke(p.thin))
+            drawCircle(p.ink, r * 0.45f, Offset(x + r * 1.35f, y - r * 1.25f))
+            drawLine(p.ink, Offset(x - r * 0.6f, y - r * 0.2f), Offset(x - r * 0.6f, y), p.thin)
+            drawLine(p.ink, Offset(x + r * 0.6f, y - r * 0.2f), Offset(x + r * 0.6f, y), p.thin)
+        } else {
+            val r = h * 0.045f
+            drawCircle(if (i % 2 == 0) p.paper else p.tint, r, Offset(x, y - r))
+            drawCircle(p.ink, r, Offset(x, y - r), style = Stroke(p.thin))
+            drawCircle(p.ink, r * 0.18f, Offset(x + r * 0.45f, y - r * 1.3f))
         }
     }
-    if (stage >= 4) {
-        // Nebula: a soft cluster of light ovals.
-        val nc = Offset(w * 0.24f, h * 0.72f)
-        for (k in 0 until 5) drawOval(p.ink.copy(alpha = 0.07f + 0.02f * k), Offset(nc.x - h * (0.2f - 0.03f * k), nc.y - h * (0.09f - 0.012f * k)), Size(h * (0.4f - 0.06f * k), h * (0.18f - 0.024f * k)))
-    }
-    if (stage >= 5) {
-        // Spiral galaxy.
-        val gc = Offset(w * 0.8f, h * 0.78f)
-        for (arm in 0..1) {
-            val path = Path()
-            for (t in 0..40) {
-                val a = t / 40f * 3f * PI.toFloat() + arm * PI.toFloat()
-                val r = h * 0.012f + t / 40f * h * 0.11f
-                val x = gc.x + r * cos(a); val y = gc.y + r * 0.55f * sin(a)
-                if (t == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            drawPath(path, p.ink, style = Stroke(p.thin))
-        }
-        drawCircle(p.ink, h * 0.018f, gc)
-    }
-    // Collection.
-    val slots = listOf(Offset(0.1f, 0.12f), Offset(0.9f, 0.1f), Offset(0.12f, 0.45f), Offset(0.62f, 0.86f), Offset(0.4f, 0.12f),
-        Offset(0.92f, 0.56f), Offset(0.35f, 0.88f), Offset(0.6f, 0.15f), Offset(0.08f, 0.85f), Offset(0.5f, 0.7f),
-        Offset(0.7f, 0.6f), Offset(0.28f, 0.3f), Offset(0.88f, 0.9f))
-    for (i in 0 until unlocked.coerceAtMost(13)) {
-        val c = Offset(w * slots[i].x, h * slots[i].y)
-        when (i) {
-            0, 10 -> star(p, c, h * 0.04f, filled = true, points = 5)
-            1, 7 -> constellation(p, listOf(c, Offset(c.x + h * 0.08f, c.y + h * 0.05f), Offset(c.x + h * 0.15f, c.y - h * 0.02f)), h * 0.022f)
-            2, 11 -> planet(p, c, h * 0.04f, ring = false, filled = i == 11)
-            3, 9 -> { drawLine(p.ink, Offset(c.x - h * 0.14f, c.y - h * 0.06f), c, p.thin, StrokeCap.Round); star(p, c, h * 0.025f, filled = true) }
-            4 -> for (k in 0..4) drawCircle(p.ink, p.u * 1.4f, Offset(c.x + (k % 3) * h * 0.03f, c.y + (k / 3) * h * 0.03f))
-            5 -> { drawCircle(p.ink, h * 0.05f, c); drawCircle(p.paper, h * 0.05f, Offset(c.x + h * 0.022f, c.y - h * 0.01f)) }
-            6 -> planet(p, c, h * 0.035f, ring = true, filled = false)
-            8 -> drawOval(p.ink, Offset(c.x - h * 0.06f, c.y - h * 0.02f), Size(h * 0.12f, h * 0.04f), style = Stroke(p.thin))
-            12 -> drawOval(p.ink.copy(alpha = 0.1f), Offset(c.x - h * 0.1f, c.y - h * 0.05f), Size(h * 0.2f, h * 0.1f))
-        }
+    if (stage == 0) {
+        // A single egg waiting in the grass.
+        val r = h * 0.05f
+        drawOval(p.ink, Offset(w / 2 - r * 0.8f, ground - r * 2f), Size(r * 1.6f, r * 2f), style = Stroke(p.w))
     }
 }

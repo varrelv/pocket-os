@@ -11,15 +11,43 @@ import java.time.ZoneId
 
 /** The visual world the user grows. Only presentation: progress is the same in every theme. */
 enum class GrowthTheme(val id: String, val label: String, val description: String) {
-    FOREST("forest", "Growing Forest", "Trees grow from a seed into a quiet forest."),
-    AQUARIUM("aquarium", "Living Aquarium", "Plants and fish fill a calm underwater world."),
-    COSMIC("cosmic", "Cosmic Journey", "Stars, constellations and planets fill your sky.");
+    FOREST("forest", "Botanical Forest", "A clearing grows into a flourishing forest. Each tree keeps its identity as it grows."),
+    AQUARIUM("aquarium", "Living Aquarium", "Plants, fish species, shrimp and snails gather into a thriving ecosystem."),
+    FARM("farm", "Farmstead", "New residents arrive and young animals grow up on your farm.");
 
     companion object {
-        fun selected(ctx: Context): GrowthTheme = PocketPrefs.str(ctx, "growth_theme", FOREST.id)
-            .let { id -> entries.firstOrNull { it.id == id } ?: FOREST }
-        fun select(ctx: Context, t: GrowthTheme) = PocketPrefs.put(ctx, "growth_theme", t.id)
+        /** Unknown or retired ids (Build 10's "cosmic") fall back to the forest; progress is unaffected. */
+        fun fromId(id: String?): GrowthTheme = entries.firstOrNull { it.id == id } ?: FOREST
+        /** The single authoritative selection (see [GrowthThemeState]). */
+        fun selected(ctx: Context): GrowthTheme = GrowthThemeState.get(ctx).value
+        fun select(ctx: Context, t: GrowthTheme) = GrowthThemeState.select(ctx, t)
     }
+}
+
+/**
+ * One owner for the selected Growth theme. Every screen (Settings theme cards, Productivity, Focus, Insights,
+ * Pocket Hub API) reads this StateFlow, so a selection is visible everywhere at once, without recreation
+ * or navigation. The preference is only its persistence.
+ */
+object GrowthThemeState {
+    private var holder: ThemeHolder? = null
+
+    @Synchronized
+    fun get(ctx: Context): kotlinx.coroutines.flow.StateFlow<GrowthTheme> {
+        val h = holder ?: ThemeHolder(GrowthTheme.fromId(PocketPrefs.str(ctx.applicationContext, "growth_theme", GrowthTheme.FOREST.id))) { t ->
+            PocketPrefs.put(ctx.applicationContext, "growth_theme", t.id)
+        }.also { holder = it }
+        return h.state
+    }
+
+    fun select(ctx: Context, t: GrowthTheme) { get(ctx); holder!!.select(t) }
+}
+
+/** Pure state holder (unit-tested): updates the flow first, then persists. */
+class ThemeHolder(initial: GrowthTheme, private val persist: (GrowthTheme) -> Unit) {
+    private val _state = kotlinx.coroutines.flow.MutableStateFlow(initial)
+    val state: kotlinx.coroutines.flow.StateFlow<GrowthTheme> = _state
+    fun select(t: GrowthTheme) { if (_state.value == t) return; _state.value = t; persist(t) }
 }
 
 /**

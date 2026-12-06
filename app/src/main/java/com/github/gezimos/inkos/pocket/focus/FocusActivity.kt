@@ -152,7 +152,7 @@ private fun FocusScreen(ink: Color, paper: Color, tick: Int, onClose: () -> Unit
     var history by remember { mutableStateOf(false) }
     val cfg = rememberPocketConfig() // recompose on duration / theme changes
     val sRev by FocusSessions.rev.collectAsState()
-    val theme = remember(cfg) { GrowthTheme.selected(ctx) }
+    val theme = com.github.gezimos.inkos.pocket.growth.rememberGrowthTheme()
     val growth = remember(sRev, tick) { GrowthCache.focus(ctx) }
 
     if (history) {
@@ -176,7 +176,7 @@ private fun FocusScreen(ink: Color, paper: Color, tick: Int, onClose: () -> Unit
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
             // Growth: the focus world is always visible at the top.
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                GrowthScene(theme, growth.kind, growth.stage, growth.unlocked, ink, paper, Modifier.fillMaxWidth().height(132.dp))
+                com.github.gezimos.inkos.pocket.growth.WorldOrScene(growth, theme, ink, paper, Modifier.height(132.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                     Text(GrowthNames.stage(theme, growth.stage), color = ink, fontSize = type.label, fontWeight = FontWeight.Bold)
                     if (growth.stage < GrowthRules.STAGE_POINTS.size - 1) Text("  ·  ${growth.pointsToNext} pts to next",

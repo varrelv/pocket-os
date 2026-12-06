@@ -44,7 +44,8 @@ data class HubBook(
     val pagesRead: Int?,
     val sidecar: String?,
     val annotations: List<HubAnnotation>,
-    val coverFile: String?     // grayscale E-Ink thumbnail Pocket OS already made, if any
+    val coverFile: String?,    // grayscale E-Ink thumbnail Pocket OS already made, if any
+    val statusDate: String? = null // KOReader's summary.modified (yyyy-MM-dd): when the status was last set
 ) {
     val highlights get() = annotations.filter { it.kind == "highlight" }
     val bookmarks get() = annotations.filter { it.kind == "bookmark" }
@@ -140,7 +141,8 @@ object HubLibrary {
                 format = ext.ifBlank { "?" }, size = if (exists) f.length() else 0, added = if (exists) f.lastModified() else 0,
                 lastRead = maxOf(lastRead, st?.lastActivity?.times(1000) ?: 0L), status = status, percent = percent, pages = pages,
                 readSeconds = st?.seconds, pagesRead = st?.pagesRead, sidecar = sidecar?.path,
-                annotations = meta?.let { annotations(id, it) } ?: emptyList(), coverFile = s.cover
+                annotations = meta?.let { annotations(id, it) } ?: emptyList(), coverFile = s.cover,
+                statusDate = str(sum?.get("modified"))
             )
         }
         return out.sortedByDescending { it.lastRead }
@@ -160,7 +162,7 @@ object HubLibrary {
 
     fun invalidate() { cache = null; otherFiles = null }
 
-    private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
 
     private fun str(v: Any?): String? = (v as? String)?.trim()?.takeIf { it.isNotEmpty() }
 

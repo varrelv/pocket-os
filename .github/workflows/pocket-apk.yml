@@ -26,6 +26,20 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Licensed growth sprites live in a private repo (never in this public one). They are converted for the
+      # app (colour + E-Ink sets) and bundled into the APK only. Without the secret the app falls back to line art.
+      - name: Fetch licensed world sprites (private repo)
+        id: assets
+        env:
+          TOKEN: ${{ secrets.POCKET_ASSETS_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::warning::POCKET_ASSETS_TOKEN not set: building without world sprites."; exit 0; fi
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/varrelv/pocket-assets.git" "$RUNNER_TEMP/pocket-assets" 2>/dev/null \
+            || { echo "::warning::Could not read pocket-assets: building without world sprites."; exit 0; }
+          pip install --quiet pillow
+          python3 tools/world/prepare_world_assets.py "$RUNNER_TEMP/pocket-assets/packs" app/src/main/assets/world
+          echo "Sprites: $(find app/src/main/assets/world -name '*.png' | wc -l) files"
+
       - name: Prepare signing key
         env:
           KS: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
