@@ -14,11 +14,11 @@ import java.security.SecureRandom
 /**
  * Pairing and sessions. A pairing is created on the S4 (QR secret + 6-digit code), is single-use and
  * expires after [PAIR_TTL_MS]. A successful pairing issues a random session token; only its SHA-256 is stored.
- * Sessions expire after [SESSION_TTL_MS] and can be revoked one by one or all at once on the S4.
+ * Sessions expire [SESSION_TTL_MS] after their last use and can be revoked one by one or all at once on the S4.
  */
 object HubAuth {
     const val PAIR_TTL_MS = 5 * 60_000L
-    const val SESSION_TTL_MS = 12 * 3600_000L
+    const val SESSION_TTL_MS = 30L * 86_400_000L  // sliding: renewed while the browser keeps using it
     private const val MAX_FAILS = 5
     private const val KEY = "hub_sessions"
     const val COOKIE = "pocket_hub"
@@ -36,11 +36,13 @@ object HubAuth {
     val sessions: StateFlow<List<Session>> = _sessions.asStateFlow()
     private var fails = 0
     private var loaded = false
+    private var appCtx: Context? = null
 
     @Synchronized
     fun init(ctx: Context) {
         if (loaded) return
         loaded = true
+        appCtx = ctx.applicationContext
         _sessions.value = try {
             val a = JSONArray(PocketPrefs.str(ctx, KEY, "[]"))
             (0 until a.length()).map { a.getJSONObject(it) }.map {
@@ -105,8 +107,11 @@ object HubAuth {
         val now = System.currentTimeMillis()
         val s = _sessions.value.firstOrNull { constantEquals(it.hash, h) } ?: return null
         if (s.expiresAt <= now) return null
-        if (now - s.lastSeen > 60_000) {
-            synchronized(this) { _sessions.value = _sessions.value.map { if (it.id == s.id) it.copy(lastSeen = now) else it } }
+        if (now - s.lastSeen > 10 * 60_000) {
+            synchronized(this) {
+                _sessions.value = _sessions.value.map { if (it.id == s.id) it.copy(lastSeen = now, expiresAt = now + SESSION_TTL_MS) else it }
+                appCtx?.let { persist(it) }
+            }
         }
         return s
     }

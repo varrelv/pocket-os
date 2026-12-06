@@ -47,7 +47,11 @@ class HubResponse(
     val type: String = "application/json; charset=utf-8",
     val bytes: ByteArray? = null,
     val file: File? = null,
-    val headers: Map<String, String> = emptyMap()
+    val headers: Map<String, String> = emptyMap(),
+    val stream: (() -> InputStream)? = null,
+    val streamLength: Long = 0,
+    val rangeStart: Long = 0,
+    val rangeLength: Long = -1
 ) {
     companion object {
         fun text(status: Int, type: String, text: String, headers: Map<String, String> = emptyMap()) =
@@ -116,7 +120,7 @@ object HubHttp {
     private fun decode(s: String): String = try { URLDecoder.decode(s, "UTF-8") } catch (_: Exception) { throw HubBadRequest("Bad query") }
 
     fun reason(status: Int) = when (status) {
-        200 -> "OK"; 201 -> "Created"; 204 -> "No Content"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"
+        200 -> "OK"; 201 -> "Created"; 206 -> "Partial Content"; 304 -> "Not Modified"; 416 -> "Range Not Satisfiable"; 204 -> "No Content"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"
         404 -> "Not Found"; 405 -> "Method Not Allowed"; 409 -> "Conflict"; 411 -> "Length Required"; 413 -> "Payload Too Large"
         415 -> "Unsupported Media Type"; 421 -> "Misdirected Request"; 422 -> "Unprocessable Entity"; 429 -> "Too Many Requests"
         431 -> "Request Header Fields Too Large"; 507 -> "Insufficient Storage"; else -> if (status >= 500) "Server Error" else "Error"
@@ -128,12 +132,28 @@ object HubHttp {
         "X-Content-Type-Options" to "nosniff",
         "X-Frame-Options" to "DENY",
         "Referrer-Policy" to "no-referrer",
-        "Content-Security-Policy" to "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+        "Content-Security-Policy" to "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
         "Connection" to "close"
     )
 
+    /** Parses "bytes=a-b" against [size]; null when absent or unsatisfiable. */
+    fun range(header: String?, size: Long): Pair<Long, Long>? {
+        val m = Regex("""^bytes=(\d*)-(\d*)$""").find(header?.trim() ?: return null) ?: return null
+        val (a, b) = m.destructured
+        if (a.isEmpty() && b.isEmpty()) return null
+        val start: Long; val end: Long
+        if (a.isEmpty()) { val n = b.toLong(); if (n <= 0) return null; start = maxOf(0, size - n); end = size - 1 }
+        else { start = a.toLong(); end = if (b.isEmpty()) size - 1 else minOf(b.toLong(), size - 1) }
+        if (start > end || start >= size) return null
+        return start to (end - start + 1)
+    }
+
     fun write(out: OutputStream, r: HubResponse, headOnly: Boolean = false) {
-        val len = r.file?.length() ?: r.bytes?.size?.toLong() ?: 0L
+        val len = when {
+            r.file != null -> if (r.rangeLength >= 0) r.rangeLength else r.file.length()
+            r.stream != null -> r.streamLength
+            else -> r.bytes?.size?.toLong() ?: 0L
+        }
         val sb = StringBuilder("HTTP/1.1 ${r.status} ${reason(r.status)}\r\n")
         sb.append("Content-Type: ${r.type}\r\n").append("Content-Length: $len\r\n")
         (BASE_HEADERS + r.headers).forEach { (k, v) -> sb.append(k).append(": ").append(v).append("\r\n") }
@@ -141,7 +161,18 @@ object HubHttp {
         out.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
         if (!headOnly) {
             r.bytes?.let { out.write(it) }
-            r.file?.let { f -> FileInputStream(f).use { it.copyTo(out, 64 * 1024) } }
+            r.stream?.let { open -> open().use { it.copyTo(out, 64 * 1024) } }
+            r.file?.let { f ->
+                FileInputStream(f).use { ins ->
+                    if (r.rangeLength >= 0) {
+                        var skip = r.rangeStart
+                        while (skip > 0) { val n = ins.skip(skip); if (n <= 0) break; skip -= n }
+                        var left = r.rangeLength
+                        val buf = ByteArray(64 * 1024)
+                        while (left > 0) { val n = ins.read(buf, 0, minOf(buf.size.toLong(), left).toInt()); if (n < 0) break; out.write(buf, 0, n); left -= n }
+                    } else ins.copyTo(out, 64 * 1024)
+                }
+            }
         }
         out.flush()
     }

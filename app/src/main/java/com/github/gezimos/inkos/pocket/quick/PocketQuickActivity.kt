@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -142,6 +143,9 @@ private fun QuickScreen(ink: Color, paper: Color, tick: Int, onClose: () -> Unit
             Tile(Icons.Outlined.Tune, "System", "Quick Settings", false, ink, paper, Modifier.weight(1f)) {
                 // The native shade holds Acceleration, colour temperature and notifications.
                 try { com.github.gezimos.inkos.helper.initActionService(ctx)?.openQuickSettings() } catch (_: Exception) {}
+            }
+            Tile(Icons.Outlined.Settings, "Settings", "Pocket OS", false, ink, paper, Modifier.weight(1f)) {
+                com.github.gezimos.inkos.pocket.settings.PocketSettingsActivity.start(ctx)
             }
         }
         // Collapsible sliders

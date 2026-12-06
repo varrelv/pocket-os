@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.SwapHoriz
@@ -192,7 +193,7 @@ fun PocketHomeUI(
         Spacer(Modifier.height(14.dp))
 
         // Dock: the four Home destinations. Reader → My Library (books open in the default reader, KOReader),
-        // Productivity → Hub, Settings → Pocket OS Settings, Apps → App Drawer. Transfer and Files stay in the drawer.
+        // Productivity → Productivity Hub, Hub → Pocket Hub, Apps → App Drawer. Transfer and Files stay in the drawer.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -202,7 +203,9 @@ fun PocketHomeUI(
         ) {
             DockItem("Reader", Icons.Outlined.MenuBook, ink, paper, { PocketLibraryActivity.start(ctx) }, { pickFor = PocketDock.Slot.READER })
             DockItem("Productivity", Icons.Outlined.CheckCircle, ink, paper, { com.github.gezimos.inkos.pocket.productivity.ProductivityHubActivity.start(ctx) }, null)
-            DockItem("Settings", Icons.Outlined.Settings, ink, paper, { com.github.gezimos.inkos.pocket.settings.PocketSettingsActivity.start(ctx) }, null)
+            // Hub opens Pocket Hub; long-press Hub (or Quick Controls › Settings) opens Pocket OS Settings.
+            DockItem("Hub", Icons.Outlined.Hub, ink, paper, { com.github.gezimos.inkos.pocket.hub.PocketHubActivity.start(ctx) },
+                { com.github.gezimos.inkos.pocket.settings.PocketSettingsActivity.start(ctx) })
             DockItem("Apps", Icons.Outlined.Apps, ink, paper, { com.github.gezimos.inkos.pocket.drawer.PocketDrawerActivity.start(ctx) }, null)
         }
     }

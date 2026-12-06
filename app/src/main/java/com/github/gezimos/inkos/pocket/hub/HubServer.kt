@@ -21,7 +21,7 @@ class HubServer(private val ctx: Context, private val ip: InetAddress, val port:
         /** Private, link-local or loopback addresses only: never the internet. */
         fun isLocal(a: InetAddress?): Boolean = a != null && (a.isSiteLocalAddress || a.isLinkLocalAddress || a.isLoopbackAddress)
 
-        private val PUBLIC = setOf("GET /", "GET /api/v1/health", "POST /api/v1/pair", "GET /favicon.ico")
+        private val PUBLIC = setOf("GET /api/v1/health", "POST /api/v1/pair")
     }
 
     private var socket: ServerSocket? = null
@@ -86,7 +86,7 @@ class HubServer(private val ctx: Context, private val ip: InetAddress, val port:
         if (write && r.header("x-pocket-hub") != "1") return error(403, "Missing X-Pocket-Hub header")
         val method = if (r.method == "HEAD") "GET" else r.method
         val key = "$method ${r.path}"
-        if (key in PUBLIC) return api.public(r, method)
+        if (key in PUBLIC || (method == "GET" && !r.path.startsWith("/api/"))) return api.public(r, method)
         val session = HubAuth.check(r.bearer() ?: r.cookie(HubAuth.COOKIE)) ?: return error(401, "Pair this browser with Pocket Hub first.")
         return api.private(r, method, session)
     }
