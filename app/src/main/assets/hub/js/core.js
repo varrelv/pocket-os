@@ -64,7 +64,7 @@ var I = {
   back: '<path d="m15 5-7 7 7 7"/>',
   chev: '<path d="m9 6 6 6-6 6"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
-  share: '<path d="M12 15V4M8 8l4-4 4 4"/><path d="M6 12v6.5A1.5 1.5 0 0 0 7.5 20h9a1.5 1.5 0 0 0 1.5-1.5V12"/>',
+  share: '<path d="M21 3 10.5 13.5"/><path d="M21 3l-6.5 18-4-7.5L3 9.5z"/>',
   download: '<path d="M12 4v11M8 11l4 4 4-4M5 20h14"/>',
   upload: '<path d="M12 16V5M8 9l4-4 4 4M5 20h14"/>',
   trash: '<path d="M4.5 7h15M10 11v6M14 11v6M6.5 7l1 12a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5l1-12M9 7V4.5h6V7"/>',
@@ -226,6 +226,15 @@ PH.copy = function (text) {
 /* ---------- covers ---------- */
 /** Solid placeholder colours, picked deterministically from the book's identity so a book keeps its colour everywhere. */
 PH.COVER_COLORS = ['#C8553D', '#2F5D62', '#6D597A', '#B08968', '#355C7D', '#7A9E7E', '#9C6644', '#4A4E69', '#BC6C25', '#5F7A61', '#8E5572', '#3D5A80'];
+PH.wash = function (b) {
+  var m = document.querySelector('.main'); if (!m) return;
+  var o = m.querySelector('.cover-wash'); if (o) o.remove();
+  if (!b) return;
+  var w = document.createElement('div'); w.className = 'cover-wash'; w.setAttribute('aria-hidden', 'true');
+  w.style.setProperty('--wash', PH.coverColor(b));
+  w.innerHTML = '<i></i><b style="background-image:url(\'/api/v1/library/' + encodeURIComponent(b.id) + '/cover\')"></b>';
+  m.insertBefore(w, m.firstChild);
+};
 PH.coverColor = function (b) { return PH.COVER_COLORS[PH.hash(String(b.id || b.title || '')) % PH.COVER_COLORS.length]; };
 /** Book cover, nothing but the image (title and author live under it, never on it). Without an image: a solid colour with a book mark. */
 PH.cover = function (b, cls) {

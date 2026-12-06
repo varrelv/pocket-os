@@ -57,6 +57,7 @@
   PH.route = function () {
     if (!PH.shellReady) { if (!PH.pairing) boot(); return; }
     var ctx = PH.parseHash();
+    PH.wash(null);
     if (PH._focusTimer) { clearInterval(PH._focusTimer); PH._focusTimer = null; }
     var sec = PH.section(ctx.name);
     PH.$$('[data-nav]').forEach(function (a) { var on = a.getAttribute('data-nav') === sec || a.getAttribute('data-nav') === ctx.name; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -77,7 +78,7 @@
     { id: 'task', label: 'Add task', icon: 'checks' },
     { id: 'focus', label: 'Start focus', icon: 'timer' },
     { id: 'upload', label: 'Upload files', icon: 'upload' },
-    { id: 'story', label: 'Create story', icon: 'sparkle' }
+    { id: 'story', label: 'Create story', icon: 'share' }
   ];
   PH.QA = QA;
   function quickSheet() {

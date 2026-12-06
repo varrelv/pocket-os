@@ -521,6 +521,10 @@ class MainActivity : AppCompatActivity() {
         if (BuildConfig.POCKET_HOME) {
             // S4 product defaults (applied once, never over a user's own choices); skips inkOS onboarding.
             com.github.gezimos.inkos.pocket.PocketPrefs.applyDefaultsOnce(this)
+            // First run (or an update that has never seen Setup): the device setup wizard, once. Skippable and replayable.
+            if (savedInstanceState == null && com.github.gezimos.inkos.pocket.setup.SetupActivity.needed(this)) {
+                com.github.gezimos.inkos.pocket.setup.SetupActivity.start(this)
+            }
         }
         if (prefs.firstOpen) {
             if (com.github.gezimos.inkos.helper.device.DeviceHelper.isEinkDevice()) {

@@ -91,7 +91,7 @@
       h += '</div><div>';
       // quick actions
       h += '<div class="h-section"><h2>Quick actions</h2></div><div class="quick">' +
-        qa('Note', 'note', 'note') + qa('Task', 'checks', 'task') + qa('Focus', 'timer', 'focus') + qa('Upload', 'upload', 'upload') + qa('Story', 'sparkle', 'story', true) + '</div>';
+        qa('Note', 'note', 'note') + qa('Task', 'checks', 'task') + qa('Focus', 'timer', 'focus') + qa('Upload', 'upload', 'upload') + qa('Story', 'share', 'story', true) + '</div>';
       // highlights
       h += '<div class="h-section"><h2>Recent highlights</h2><a href="#/highlights">View all</a></div>';
       if (o.highlights && o.highlights.length) {
@@ -209,11 +209,12 @@
       var p = PH.pct(b.percent);
       var hls = b.annotations.filter(function (a) { return a.kind === 'highlight'; });
       var bms = b.annotations.filter(function (a) { return a.kind === 'bookmark'; });
-      body.innerHTML = '<section class="hero"><div class="bgimg" style="background-image:url(\'/api/v1/library/' + esc(b.id) + '/cover\')"></div><div class="in">' + PH.cover(b) +
+      PH.wash(b);
+      body.innerHTML = '<section class="hero"><div class="in">' + PH.cover(b) +
         '<h1>' + esc(b.title) + '</h1><div class="muted">' + esc(b.author || 'Unknown author') + '</div>' +
         '<div class="row mt" style="justify-content:center"><span class="status ' + esc(b.status) + '">' + esc(STATUS[b.status]) + '</span>' + (b.onDevice ? '' : '<span class="status">Not on the S4</span>') + '</div>' +
         (PH.showProgress() && p != null ? '<div style="width:70%;max-width:320px" class="mt"><div class="bar"><i style="width:' + p + '%"></i></div><div class="faint num" style="font-size:12px;font-weight:650;margin-top:6px">' + p + '%' + (b.currentPage && b.pages ? ' · page ' + b.currentPage + ' of ' + b.pages : '') + '</div></div>' : '') +
-        '<div class="row mt2" style="justify-content:center;flex-wrap:wrap"><button class="btn y" data-share>' + icon('sparkle') + 'Share book</button>' +
+        '<div class="row mt2" style="justify-content:center;flex-wrap:wrap"><button class="btn y" data-share>' + icon('share') + 'Share book</button>' +
         (b.file ? '<a class="btn ghost" href="/api/v1/files/download?dir=' + encodeURIComponent(b.file.dir) + '&path=' + encodeURIComponent(b.file.path) + '">' + icon('download') + 'Download</a>' : '') + '</div></div></section>' +
         '<div class="stats">' + stat('Last read', b.lastRead ? PH.ago(b.lastRead) : '–') + stat('Time read', b.readSeconds != null ? PH.hmText(b.readSeconds) : '–') + stat('Pages read', b.pagesRead != null ? b.pagesRead : '–') +
         stat('Highlights', hls.length) + stat('Bookmarks', bms.length) + stat('Format', esc(b.format.toUpperCase()) + (b.size ? ' · ' + PH.size(b.size) : '')) + '</div>' +
@@ -321,7 +322,7 @@
         '<div class="faint" style="font-size:12px">' + [h.page ? 'Page ' + h.page : '', h.datetime ? PH.date(PH.koDate(h.datetime), { day: 'numeric', month: 'long', year: 'numeric' }) : ''].filter(Boolean).join(' · ') + '</div></div>' + icon('chev', ' style="width:18px;opacity:.4"') + '</a>' +
         '<div class="row wrap mt" data-tags></div>' +
         '<div class="mt2">' +
-        (h.text ? '<button class="menu-item" data-a="story">' + icon('sparkle') + 'Create Instagram Story</button><button class="menu-item" data-a="copy">' + icon('copy') + 'Copy passage</button>' : '') +
+        (h.text ? '<button class="menu-item" data-a="story">' + icon('share') + 'Create Instagram Story</button><button class="menu-item" data-a="copy">' + icon('copy') + 'Copy passage</button>' : '') +
         '<button class="menu-item" data-a="fav">' + icon('star') + '<span data-favlbl></span></button>' +
         '<button class="menu-item" data-a="tags">' + icon('tag') + 'Edit tags</button>' +
         '<button class="menu-item" data-a="col">' + icon('folder') + 'Add to collection</button></div>');

@@ -63,6 +63,20 @@ object PocketPrefs {
         changes.value = changes.value + 1
     }
 
+    /** Keys that survive "Reset Pocket OS preferences": progress, world seed, running timers, Hub pairings, setup/tour state. */
+
+    /**
+     * Returns Pocket OS's own display and behaviour choices to defaults. Never touches Android settings, files,
+     * the productivity database, reading data or the growth world.
+     */
+    fun resetPreferences(ctx: Context): Int {
+        val p = sp(ctx)
+        val keys = PrefsReset.keysToReset(p.all.keys)
+        p.edit().apply { keys.forEach { remove(it) } }.apply()
+        changes.value = changes.value + 1
+        return keys.size
+    }
+
     inline fun <reified E : Enum<E>> enum(ctx: Context, key: String, def: E): E =
         try { enumValueOf<E>(str(ctx, key, def.name)) } catch (_: Exception) { def }
 
@@ -168,4 +182,10 @@ val LocalPocketType = staticCompositionLocalOf { PocketType(1f) }
 fun ProvidePocketType(content: @Composable () -> Unit) {
     val cfg = rememberPocketConfig()
     CompositionLocalProvider(LocalPocketType provides PocketType(cfg.textScale.factor), content = content)
+}
+
+/** Pure rule for "Reset Pocket OS preferences": progress, world seed, running timers, Hub pairings and setup/tour state survive. */
+object PrefsReset {
+    private val KEEP_PREFIXES = listOf("defaults_version", "world_seed", "recap_seen", "focus_state", "hub_", "setup_", "tour_")
+    fun keysToReset(all: Set<String>): List<String> = all.filter { k -> KEEP_PREFIXES.none { k.startsWith(it) } }
 }

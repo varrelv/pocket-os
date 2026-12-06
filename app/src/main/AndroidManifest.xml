@@ -7,6 +7,8 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Only used by the optional KOReader install in Setup: hands a verified APK to Android's own installer. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
@@ -185,6 +187,17 @@
             android:name="com.github.gezimos.inkos.CrashReportActivity"
             android:enabled="true"
             android:exported="false"
+            android:theme="@style/AppTheme" />
+
+        <activity
+            android:name="com.github.gezimos.inkos.pocket.setup.SetupActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/AppTheme" />
+        <activity
+            android:name="com.github.gezimos.inkos.pocket.setup.TourActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
             android:theme="@style/AppTheme" />
 
         <!-- Activity to handle pinned shortcut requests from other apps -->

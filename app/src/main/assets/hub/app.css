@@ -32,6 +32,9 @@
   --serif:"PH Newsreader","New York",Georgia,serif;
   --safe-b:env(safe-area-inset-bottom,0px); --safe-t:env(safe-area-inset-top,0px);
   --nav-h:64px;
+  /* spacing + type scale: use these, not ad-hoc numbers */
+  --gut:18px; --sec:24px; --pad:16px; --gap:12px; --ctl:44px; --ctl-sm:36px; --hdr:14px;
+  --t-xs:12px; --t-sm:13px; --t-md:16px; --t-lg:20px; --t-xl:27px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{-webkit-text-size-adjust:100%;background:var(--bg)}
@@ -54,8 +57,12 @@ body.dark-hero .atmos{background:#efe9dd}
 
 /* Layout shell */
 .app{display:flex;min-height:100vh;min-height:100dvh}
-.main{flex:1;min-width:0;padding:calc(var(--safe-t) + 10px) 18px calc(var(--nav-h) + var(--safe-b) + 40px)}
-.page{max-width:1120px;margin:0 auto;animation:pageIn .32s cubic-bezier(.2,.8,.2,1)}
+.main{flex:1;min-width:0;position:relative;padding:calc(var(--safe-t) + 10px) var(--gut) calc(var(--nav-h) + var(--safe-b) + 40px)}
+/* One continuous cover-derived wash behind the book header: a layer of the page, no negative margins */
+.cover-wash{position:absolute;left:0;right:0;top:0;height:560px;overflow:hidden;pointer-events:none;z-index:0;-webkit-mask-image:linear-gradient(#000 50%,transparent);mask-image:linear-gradient(#000 50%,transparent)}
+.cover-wash i{position:absolute;inset:0;background:linear-gradient(rgba(244,239,228,.38),rgba(244,239,228,.38)),var(--wash,#d9cfb8)}
+.cover-wash b{position:absolute;inset:-60px;background-size:cover;background-position:center top;filter:blur(48px) saturate(1.25);opacity:.55}
+.page{position:relative;z-index:1;max-width:1120px;margin:0 auto;animation:pageIn .32s cubic-bezier(.2,.8,.2,1)}
 @keyframes pageIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
@@ -291,12 +298,10 @@ label.lab{display:block;font-size:13px;font-weight:650;color:var(--ink2);margin:
 @keyframes sk{to{background-position:-200% 0}}
 
 /* Book hero */
-.hero{position:relative;margin:0 -18px;padding:18px 18px 26px;overflow:hidden}
-.hero .bgimg{position:absolute;inset:-40px;background-size:cover;background-position:center;filter:blur(40px) saturate(1.3);opacity:.55;transform:scale(1.1)}
-.hero .bgimg::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(244,239,228,.1),rgba(244,239,228,.95))}
+.hero{position:relative;padding:var(--hdr) 0 var(--sec)}
 .hero .in{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center}
 .hero .cover{width:46%;max-width:210px}
-.hero h1{font-family:var(--display);font-size:27px;font-weight:800;letter-spacing:-.03em;line-height:1.1;margin:22px 0 4px}
+.hero h1{font-family:var(--display);font-size:var(--t-xl);font-weight:800;letter-spacing:-.03em;line-height:1.1;margin:22px 0 4px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border-radius:20px;overflow:hidden}
 .stats>div{background:rgba(255,255,255,.66);padding:14px 12px}
 .stats .k{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3)}

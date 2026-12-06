@@ -7,6 +7,10 @@
     <external-path
         name="storage"
         path="." />
+    <!-- Setup: the verified KOReader APK waits here until Android's installer reads it -->
+    <cache-path
+        name="updates"
+        path="koreader/" />
     <root-path
         name="volumes"
         path="/storage/" />

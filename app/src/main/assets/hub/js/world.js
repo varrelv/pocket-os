@@ -296,7 +296,7 @@
     PH.api('recaps').then(function (d) {
       var last = d.recaps && d.recaps[0];
       if (!last || last.week !== d.lastComplete || PH.store.get('recapSeen', '') === last.week) return;
-      holder.innerHTML = '<a class="glass recap-cta tap" href="#/recap/' + esc(last.week) + '"><span class="ic">' + icon('sparkle') + '</span><span><b>Your weekly recap is ready</b><br><span class="faint">' + esc(weekLabel(last.week)) + ' · share it as a Story</span></span>' + icon('chev') + '</a>';
+      holder.innerHTML = '<a class="glass recap-cta tap" href="#/recap/' + esc(last.week) + '"><span class="ic">' + icon('share') + '</span><span><b>Your weekly recap is ready</b><br><span class="faint">' + esc(weekLabel(last.week)) + ' · share it as a Story</span></span>' + icon('chev') + '</a>';
     }).catch(function () {});
   };
 })();

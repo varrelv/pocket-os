@@ -42,6 +42,10 @@ object PocketBooks {
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, EPUB)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        // The reader the user explicitly chose in Settings; if it is gone or refuses, fall back to Android's own choice.
+        ReaderApps.defaultPkg(ctx)?.let { pkg ->
+            try { ctx.startActivity(Intent(intent).setPackage(pkg)); return } catch (_: Exception) {}
+        }
         try {
             ctx.startActivity(intent)
         } catch (_: Exception) {

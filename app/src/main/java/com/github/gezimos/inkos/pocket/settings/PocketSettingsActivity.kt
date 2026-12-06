@@ -50,6 +50,19 @@ import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.material.icons.outlined.Settings as SettingsIcon
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.size
@@ -140,46 +153,6 @@ private val SECTIONS = listOf(
     "Device & Connectivity", "Pocket Hub", "Data & Diagnostics", "About & Recovery"
 )
 
-/** Short tile labels for the one-screen overview grid (same order as [SECTIONS]). */
-private val SHORT = listOf(
-    "Display", "Home", "Carousel", "Library", "Insights",
-    "Productivity", "Growth", "App Drawer", "Gestures", "System UI",
-    "Device", "Pocket Hub", "Data", "About"
-)
-
-/** One icon per Settings section, same order as [SECTIONS]. */
-private val SECTION_ICONS = listOf(
-    Icons.Outlined.TextFields, Icons.Outlined.Home, Icons.Outlined.ViewCarousel, Icons.Outlined.LocalLibrary, Icons.Outlined.BarChart,
-    Icons.Outlined.CheckCircle, Icons.Outlined.Spa, Icons.Outlined.Apps, Icons.Outlined.TouchApp, Icons.Outlined.PhoneAndroid,
-    Icons.Outlined.Wifi, Icons.Outlined.Sync, Icons.Outlined.Storage, Icons.Outlined.Info
-)
-
-/** Same tile language as the Home shortcuts: outlined 56dp rounded square, icon inside, label underneath. */
-@Composable
-private fun OverviewGrid(ink: Color, open: (Int) -> Unit) {
-    val type = LocalPocketType.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SHORT.indices.toList().chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                row.forEach { i ->
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.weight(1f).clickable { open(i) }.padding(vertical = 4.dp)
-                    ) {
-                        Box(
-                            Modifier.size(56.dp).border(PocketTokens.outline, ink, RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center
-                        ) { Icon(SECTION_ICONS[i], contentDescription = SHORT[i], tint = ink, modifier = Modifier.size(28.dp)) }
-                        Text(SHORT[i], color = ink, fontSize = type.label, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                            modifier = Modifier.padding(top = 4.dp))
-                    }
-                }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
-
 @Composable
 private fun SettingsScreen(ink: Color, paper: Color, resumeTick: Int, initial: String? = null, onClose: () -> Unit) {
     val type = LocalPocketType.current
@@ -205,6 +178,7 @@ private fun SettingsScreen(ink: Color, paper: Color, resumeTick: Int, initial: S
                     "wallpaper" -> "Wallpaper"
                     "wall_book" -> "Choose a book"
                     "wall_image" -> "Custom image"
+                    "reader" -> "Default reader"
                     else -> if (section >= 0) SECTIONS[section] else "Settings"
                 },
                 color = ink, fontSize = type.title, fontWeight = FontWeight.Bold
@@ -216,7 +190,8 @@ private fun SettingsScreen(ink: Color, paper: Color, resumeTick: Int, initial: S
                 sub == "wallpaper" -> WallpaperPanel(ink, paper, resumeTick) { sub = it }
                 sub == "wall_book" -> WallpaperBookPicker(ink) { sub = "wallpaper" }
                 sub == "wall_image" -> WallpaperImagePicker(ink) { sub = "wallpaper" }
-                section < 0 -> OverviewGrid(ink) { section = it }
+                sub == "reader" -> DefaultReaderPanel(ink, resumeTick)
+                section < 0 -> CategoryList(ink, resumeTick, { section = it }, { sub = it })
                 else -> SectionBody(section, ink, paper, resumeTick, openSub = { sub = it })
             }
             Spacer(Modifier.height(24.dp))
@@ -622,4 +597,181 @@ private fun settingsCandidates(ctx: Context): List<Pair<String, android.content.
         out.putIfAbsent(android.content.ComponentName(it.activityInfo.packageName, it.activityInfo.name), "ACTION_SETTINGS: " + it.loadLabel(pm))
     }
     return out.map { it.value to it.key }
+}
+
+
+// ---------- four categories ----------
+
+private class Entry(val label: String, val icon: ImageVector, val value: String? = null, val act: () -> Unit)
+
+@Composable
+private fun EntryRow(e: Entry, ink: Color) {
+    val type = LocalPocketType.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(onClick = e.act),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(e.icon, contentDescription = null, tint = ink, modifier = Modifier.size(24.dp))
+        Text(e.label, color = ink, fontSize = type.body, fontWeight = FontWeight.Medium, maxLines = 1,
+            modifier = Modifier.weight(1f).padding(start = 14.dp))
+        e.value?.let { Text(it, color = ink, fontSize = type.label, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp)) }
+        Text("›", color = ink, fontSize = type.title, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
+    }
+}
+
+/** Settings home: Device, Applications, Pocket OS, System. Every row opens a real screen; nothing is a placeholder. */
+@Composable
+private fun CategoryList(ink: Color, resumeTick: Int, openSection: (Int) -> Unit, openSub: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val hub by com.github.gezimos.inkos.pocket.hub.PocketHub.state.collectAsState()
+    val readerName = remember(resumeTick) { com.github.gezimos.inkos.pocket.ReaderApps.default(ctx)?.label ?: "Not set" }
+    var confirmReset by remember { mutableStateOf(false) }
+    fun sec(name: String): () -> Unit = { openSection(SECTIONS.indexOf(name)) }
+
+    val device = listOf(
+        Entry("About device", Icons.Outlined.PhoneAndroid) { open(ctx, Intent(Settings.ACTION_DEVICE_INFO_SETTINGS), Intent(Settings.ACTION_SETTINGS)) },
+        Entry("Wi-Fi", Icons.Outlined.Wifi) { open(ctx, if (Build.VERSION.SDK_INT >= 29) Intent(Settings.Panel.ACTION_WIFI) else Intent(Settings.ACTION_WIFI_SETTINGS), Intent(Settings.ACTION_WIFI_SETTINGS)) },
+        Entry("Connected devices", Icons.Outlined.Bluetooth) { open(ctx, Intent(Settings.ACTION_BLUETOOTH_SETTINGS), Intent(Settings.ACTION_SETTINGS)) },
+        Entry("Storage", Icons.Outlined.Storage) { open(ctx, Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS), Intent(Settings.ACTION_SETTINGS)) },
+        Entry("Power management", Icons.Outlined.BatteryChargingFull, remember(resumeTick) { batteryText(ctx) }) {
+            open(ctx, Intent(Intent.ACTION_POWER_USAGE_SUMMARY), Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+        }
+    )
+    val apps = listOf(
+        Entry("App info", Icons.Outlined.Info) {
+            open(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")), Intent(Settings.ACTION_APPLICATION_SETTINGS))
+        },
+        Entry("Default reader", Icons.Outlined.MenuBook, readerName) { openSub("reader") },
+        Entry("Manage installed apps", Icons.Outlined.Widgets) {
+            open(ctx, Intent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS), Intent(Settings.ACTION_APPLICATION_SETTINGS))
+        }
+    )
+    val pocket = listOf(
+        Entry("Appearance", Icons.Outlined.Palette, null, sec("Display & Typography")),
+        Entry("Home screen", Icons.Outlined.Home, null, sec("Home Screen")),
+        Entry("Reading", Icons.Outlined.LocalLibrary, null, sec("My Library")),
+        Entry("Productivity", Icons.Outlined.CheckCircle, null, sec("Productivity")),
+        Entry("Growth", Icons.Outlined.Spa, null, sec("Growth Theme")),
+        Entry("Pocket Hub", Icons.Outlined.Sync, if (hub.running) "On" else null, sec("Pocket Hub"))
+    )
+    val system = listOf(
+        Entry("Android System Settings", Icons.Outlined.SettingsIcon) {
+            val native = PocketDock.nativeSettings(ctx)
+            if (native == null || !PocketDock.start(ctx, native.component)) open(ctx, Intent(Settings.ACTION_SETTINGS))
+        },
+        Entry("Reset Pocket OS preferences", Icons.Outlined.RestartAlt) { confirmReset = true },
+        Entry("Replay first-run walkthrough", Icons.Outlined.PlayCircleOutline) {
+            com.github.gezimos.inkos.pocket.setup.TourActivity.start(ctx)
+        },
+        Entry("Run device setup again", Icons.Outlined.Replay) {
+            com.github.gezimos.inkos.pocket.setup.SetupActivity.start(ctx, restart = true)
+        }
+    )
+    val more = listOf(
+        Entry("Book carousel", Icons.Outlined.ViewCarousel, null, sec("Book Carousel")),
+        Entry("Reading Insights", Icons.Outlined.BarChart, null, sec("Reading Insights")),
+        Entry("App drawer", Icons.Outlined.Apps, null, sec("App Drawer")),
+        Entry("Gestures & navigation", Icons.Outlined.TouchApp, null, sec("Gestures & Navigation")),
+        Entry("System interface", Icons.Outlined.Tune, null, sec("System Interface")),
+        Entry("Brightness & quick controls", Icons.Outlined.Wifi, null, sec("Device & Connectivity")),
+        Entry("Data & diagnostics", Icons.Outlined.Storage, null, sec("Data & Diagnostics")),
+        Entry("About & recovery", Icons.Outlined.Info, null, sec("About & Recovery"))
+    )
+    Column {
+        Header("Device", ink); device.forEach { EntryRow(it, ink) }
+        Header("Applications", ink); apps.forEach { EntryRow(it, ink) }
+        Header("Pocket OS", ink); pocket.forEach { EntryRow(it, ink) }
+        Header("System", ink); system.forEach { EntryRow(it, ink) }
+        Header("More", ink); more.forEach { EntryRow(it, ink) }
+    }
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            containerColor = Theme.colors.background,
+            title = { Text("Reset Pocket OS preferences?", color = ink, fontWeight = FontWeight.Bold) },
+            text = { Text("Pocket OS display, Home, reader and shortcut choices return to their defaults.\n\nNot affected: Android settings, your books and files, reading history and statistics, notes, tasks, your growth progress and paired browsers.", color = ink) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    PocketPrefs.resetPreferences(ctx)
+                    PocketDock.assign(ctx, PocketDock.Slot.READER, null)
+                    com.github.gezimos.inkos.pocket.growth.GrowthTheme.select(ctx, com.github.gezimos.inkos.pocket.growth.GrowthTheme.FOREST)
+                    toast(ctx, "Pocket OS preferences were reset.")
+                }) { Text("Reset", color = ink, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel", color = ink) } }
+        )
+    }
+}
+
+/** Lists the reading apps that are really installed. Trying one never changes the default; only "Use as default" does. */
+@Composable
+private fun DefaultReaderPanel(ink: Color, resumeTick: Int) {
+    val ctx = LocalContext.current
+    val type = LocalPocketType.current
+    var rev by remember { mutableIntStateOf(0) }
+    val readers = remember(resumeTick, rev) { com.github.gezimos.inkos.pocket.ReaderApps.installed(ctx) }
+    val current = remember(resumeTick, rev) { com.github.gezimos.inkos.pocket.ReaderApps.default(ctx)?.pkg }
+    var picked by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf(false) }
+    val sel = picked ?: current
+    val selected = readers.firstOrNull { it.pkg == sel }
+    val hasKo = readers.any { it.kind == com.github.gezimos.inkos.pocket.ReaderApps.Kind.KOREADER }
+
+    Note("Books you open from Pocket OS use the default reader. Choose an app, try it with one of your books, then confirm.", ink)
+    if (readers.isEmpty()) Note("No reading apps were found on this device.", ink)
+    readers.forEach { r ->
+        val kind = when (r.kind) {
+            com.github.gezimos.inkos.pocket.ReaderApps.Kind.NATIVE -> "Native XTEINK reader"
+            com.github.gezimos.inkos.pocket.ReaderApps.Kind.KOREADER -> "KOReader"
+            else -> "Compatible app"
+        }
+        val state = when { r.pkg == current -> "Default"; r.pkg == picked -> "Chosen"; else -> "" }
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { picked = r.pkg; message = null }, verticalAlignment = Alignment.CenterVertically) {
+            Text(if (r.pkg == sel) "●" else "○", color = ink, fontSize = type.heading, modifier = Modifier.width(30.dp))
+            Column(Modifier.weight(1f)) {
+                Text(r.label, color = ink, fontSize = type.body, fontWeight = FontWeight.SemiBold)
+                Text(kind, color = ink, fontSize = type.caption)
+            }
+            if (state.isNotEmpty()) Text(state, color = ink, fontSize = type.label, fontWeight = FontWeight.Bold)
+        }
+    }
+    if (!hasKo) ValueRow("Install KOReader", "›", ink, "Optional. Opens the setup step that downloads and verifies it.") {
+        PocketPrefs.put(ctx, com.github.gezimos.inkos.pocket.setup.SetupActivity.READER, "koreader")
+        PocketPrefs.put(ctx, com.github.gezimos.inkos.pocket.setup.SetupActivity.STEP, 3)
+        PocketPrefs.put(ctx, com.github.gezimos.inkos.pocket.setup.SetupActivity.DONE, false)
+        com.github.gezimos.inkos.pocket.setup.SetupActivity.start(ctx)
+    }
+    Spacer(Modifier.height(14.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        com.github.gezimos.inkos.pocket.PocketButton("Try reading app", ink, Modifier.weight(1f)) {
+            val r = selected
+            val book = com.github.gezimos.inkos.pocket.ReaderApps.sampleBook()
+            message = when {
+                r == null -> "Choose a reader first."
+                book == null -> "There are no books in your library to try yet."
+                else -> com.github.gezimos.inkos.pocket.ReaderApps.open(ctx, r.pkg, book) ?: "Opened \"${book.title}\" in ${r.label}. Your default hasn't changed."
+            }
+        }
+        if (picked != null && picked != current) com.github.gezimos.inkos.pocket.PocketButton("Use as default", ink, Modifier.weight(1f)) { confirm = true }
+    }
+    message?.let { Note(it, ink) }
+    Note("Trying a reader opens a real book from your library and changes nothing. Reading data is never copied or edited.", ink)
+    if (confirm && selected != null) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            containerColor = Theme.colors.background,
+            title = { Text("Use ${selected.label}?", color = ink, fontWeight = FontWeight.Bold) },
+            text = { Text("Books you open from Pocket OS will open in ${selected.label}.", color = ink) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    com.github.gezimos.inkos.pocket.ReaderApps.setDefault(ctx, selected)
+                    picked = null; rev++; message = "${selected.label} is now your default reader."
+                }) { Text("Use as default", color = ink, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel", color = ink) } }
+        )
+    }
 }
