@@ -100,7 +100,7 @@ private fun TourScreen(ink: Color, paper: Color, activity: Activity) {
                     else "History, progress and Insights come from KOReader's files, so they appear once KOReader is installed and used. The native reader still opens your books.", ink)
             }
             2 -> {
-                Preview("Notes", "Plain text with # headings, - lists and #tags found automatically.", ink)
+                Preview("Notes", "Plain text, # headings, - lists and #tags.", ink)
                 Preview("Checklist", "Lists and tasks you tick off. The Home dashboard can show one.", ink)
                 Preview("Focus", "A timer. Only sessions you run to the end count.", ink)
                 SmallText("Examples only. Nothing you see here is saved.", ink)

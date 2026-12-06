@@ -114,8 +114,7 @@ private fun SetupScreen(ink: Color, paper: Color, tick: Int, activity: Activity,
         Step.WELCOME -> StepFrame(ink, paper, label, frac, "Welcome to Pocket OS", skip, onSkip,
             footer = { SetupButton("Let's get started", ink, paper, true, Modifier.fillMaxWidth()) { next() } }) {
             BodyText("Let's get your XTEINK ready.", ink)
-            BodyText("A short setup checks your connection, your reader and the access Pocket OS needs. It takes about two minutes, and everything can be changed later in Settings.", ink)
-            SmallText("You can skip any step. Nothing is installed or changed without you choosing it.", ink)
+            SmallText("Takes about two minutes. Skip any step, and change anything later in Settings.", ink)
         }
 
         Step.WIFI -> {
@@ -126,14 +125,14 @@ private fun SetupScreen(ink: Color, paper: Color, tick: Int, activity: Activity,
                 SetupButton(if (online) "Continue" else "Continue without Wi-Fi", ink, paper, true, Modifier.fillMaxWidth()) { next() }
                 backBtn()
             }) {
-                BodyText("Wi-Fi is only needed to download KOReader and to use Pocket Hub. Reading, notes and tasks work offline.", ink)
+                BodyText("Needed for KOReader download and Pocket Hub. Reading works offline.", ink)
                 StatusRow("Connection",
                     when { online && wifi -> "Connected to Wi-Fi"; online -> "Online (not Wi-Fi)"; else -> "Not connected" },
                     online, ink, null, "Retry") { tries++ }
                 SetupButton("Open Wi-Fi settings", ink, paper, false, Modifier.fillMaxWidth().padding(top = 6.dp)) {
                     openSettings(ctx, Settings.ACTION_WIFI_SETTINGS)
                 }
-                SmallText("When you come back, the connection is checked again.", ink, Modifier.padding(top = 8.dp))
+                SmallText("Checked again when you return.", ink, Modifier.padding(top = 8.dp))
             }
         }
 
@@ -141,14 +140,14 @@ private fun SetupScreen(ink: Color, paper: Color, tick: Int, activity: Activity,
             SetupButton("Continue", ink, paper, true, Modifier.fillMaxWidth()) { next() }
             backBtn()
         }) {
-            BodyText("Pocket OS works with the reader already on your XTEINK. KOReader is optional.", ink)
-            ChoiceCard("Use native XTEINK Reader", "No download. Keeps your KoSync and reading setup exactly as it is.", reader == "native", ink) { chooseReader("native") }
+            BodyText("KOReader is optional.", ink)
+            ChoiceCard("Use native XTEINK Reader", "No download. Keeps KoSync as it is.", reader == "native", ink) { chooseReader("native") }
             ChoiceCard(
                 if (koInstalled != null) "Use KOReader" else "Install KOReader",
-                if (koInstalled != null) "KOReader ${ReaderApps.koReaderVersion(ctx) ?: ""} is already installed. Pocket OS will not touch it.".replace("  ", " ")
-                else "Downloads the latest stable KOReader for the S4 (32-bit ARM) and installs it with Android's installer. Needs Wi-Fi.",
+                if (koInstalled != null) "KOReader ${ReaderApps.koReaderVersion(ctx) ?: ""} is installed.".replace("  ", " ")
+                else "Downloads the latest stable release, checks it, then installs. Needs Wi-Fi.",
                 reader == "koreader", ink) { chooseReader("koreader") }
-            SmallText("Reading statistics and highlights are read from KOReader only when it is installed and has been used.", ink)
+            SmallText("KOReader stats appear once it is installed and used.", ink)
         }
 
         Step.KOREADER -> KoReaderStep(ink, paper, label, frac, tick, activity, skip, onSkip,
@@ -165,16 +164,16 @@ private fun SetupScreen(ink: Color, paper: Color, tick: Int, activity: Activity,
             }) {
                 SectionLabel("Essential", ink)
                 StatusRow("All files access", if (files) "Allowed" else "Not allowed", files, ink,
-                    "Lets Pocket OS find your books and read your reading history. It reads only; it never changes your books.",
+                    "Finds your books and reading history. Read-only.",
                     if (files) null else "Allow") { PocketAccess.request(activity) }
-                if (!files) SmallText("Without it your Library and Insights stay empty.", ink)
+                if (!files) SmallText("Library and Insights stay empty without it.", ink)
                 SectionLabel("Optional", ink)
                 if (reader == "koreader" && koInstalled == null) {
                     StatusRow("Install apps", if (canInstall) "Allowed" else "Not allowed", canInstall, ink,
-                        "Only needed to install KOReader. You'll confirm the install yourself.",
+                        "Only for installing KOReader. You confirm each install.",
                         if (canInstall) null else "Allow") { openSettings(ctx, Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, true) }
                 } else {
-                    SmallText("Nothing else is needed on this device. KOReader permissions only matter if you install it.", ink)
+                    SmallText("Nothing else needed.", ink)
                 }
             }
         }
@@ -189,17 +188,17 @@ private fun SetupScreen(ink: Color, paper: Color, tick: Int, activity: Activity,
                 SetupButton("Continue", ink, paper, true, Modifier.fillMaxWidth()) { next() }
                 backBtn()
             }) {
-                BodyText("Four choices. The defaults suit the S4.", ink)
+                BodyText("Defaults suit the S4.", ink)
                 StatusRow("Default reader", if (reader == "koreader") "KOReader" else "Native XTEINK Reader", null, ink, "Chosen in the previous step.")
-                StatusRow("Text size", scale.label, null, ink, "Standard is calibrated for the S4 screen.", "Change") {
+                StatusRow("Text size", scale.label, null, ink, "Calibrated for the S4.", "Change") {
                     val all = PocketPrefs.TextScale.entries; PocketPrefs.put(ctx, "text_scale", all[(all.indexOf(scale) + 1) % all.size].name)
                 }
-                StatusRow("Appearance", prefs.appTheme.name, null, ink, "Light is recommended for E-Ink.", "Change") {
+                StatusRow("Appearance", prefs.appTheme.name, null, ink, "Light suits E-Ink.", "Change") {
                     prefs.appTheme = if (prefs.appTheme == Constants.Theme.Light) Constants.Theme.Dark else Constants.Theme.Light
                     PocketPrefs.put(ctx, "setup_touch", System.currentTimeMillis().toString())
                 }
                 StatusRow("Home shows recent books", if (carousel) "On" else "Off", null, ink, null, "Change") { PocketPrefs.put(ctx, "carousel", !carousel) }
-                StatusRow("Growth theme", gt.label, null, ink, "Progress is shared by every theme.", "Change") {
+                StatusRow("Growth theme", gt.label, null, ink, "Progress is shared.", "Change") {
                     val all = GrowthTheme.entries; PocketPrefs.put(ctx, "growth_theme", all[(all.indexOf(gt) + 1) % all.size].id)
                 }
             }
@@ -215,7 +214,7 @@ private fun SetupScreen(ink: Color, paper: Color, tick: Int, activity: Activity,
                 SetupButton("Go to Home", ink, paper, false, Modifier.fillMaxWidth()) { finishSetup(activity, false) }
                 backBtn()
             }) {
-                StatusRow("Wi-Fi", if (online) "Connected" else "Offline", online, ink, if (online) null else "Optional. Needed for Pocket Hub.")
+                StatusRow("Wi-Fi", if (online) "Connected" else "Offline", online, ink, if (online) null else "Optional. For Pocket Hub.")
                 StatusRow("Reader",
                     when {
                         reader == "koreader" && ko != null -> "KOReader ${ReaderApps.koReaderVersion(ctx) ?: ""}".trim()
@@ -224,7 +223,7 @@ private fun SetupScreen(ink: Color, paper: Color, tick: Int, activity: Activity,
                     }, true, ink,
                     if (nativeReader == null && reader == "native") "The native reader wasn't found by name; Pocket OS will use Android's choice." else null)
                 StatusRow("Books and history", if (files) "Access allowed" else "Access needed", files, ink,
-                    if (files) null else "Allow \"All files access\" later in Settings → System.")
+                    if (files) null else "Allow later in Settings.")
                 StatusRow("Preferences", "Saved", true, ink)
             }
         }
@@ -323,12 +322,12 @@ private fun KoReaderStep(
         if (st !is Ko.Installed) SetupButton("Skip — use the native reader", ink, paper, false, Modifier.fillMaxWidth()) { onSkipKo() }
         SetupButton("Back", ink, paper, false, Modifier.fillMaxWidth()) { onBack() }
     }) {
-        BodyText("KOReader is an optional reader with extra tools. Pocket OS downloads it from the official KOReader releases and hands it to Android's installer.", ink)
+        BodyText("Downloads the official KOReader release and hands it to Android's installer.", ink)
         when (val s = st) {
             Ko.Checking -> StatusRow("Latest release", "Checking…", null, ink)
             is Ko.Ready -> {
                 StatusRow("Latest stable", s.rel.tag, true, ink, s.rel.asset.name)
-                StatusRow("Size", mb(s.rel.asset.size), null, ink, "Verified with SHA-256 before install.")
+                StatusRow("Size", mb(s.rel.asset.size), null, ink, "Checksum checked before install.")
                 if (!online) SmallText("You appear to be offline. The download may fail.", ink)
             }
             is Ko.Downloading -> {
@@ -337,13 +336,13 @@ private fun KoReaderStep(
             }
             is Ko.Downloaded -> {
                 StatusRow("Downloaded", "Checksum verified", true, ink, s.rel.tag)
-                if (!KoReaderInstaller.canInstall(ctx)) SmallText("Android will first ask you to allow Pocket OS to install apps. Allow it, come back and tap Install again.", ink)
+                if (!KoReaderInstaller.canInstall(ctx)) SmallText("Allow app installs for Pocket OS, then tap Install.", ink)
             }
-            is Ko.Installing -> StatusRow("Waiting for Android's installer", "Confirm the install, then return here.", null, ink)
+            is Ko.Installing -> StatusRow("Waiting for Android's installer", "Confirm in Android, then return.", null, ink)
             is Ko.Failed -> StatusRow("Couldn't continue", s.message, false, ink)
-            Ko.Installed -> StatusRow("KOReader", "Installed ${ReaderApps.koReaderVersion(ctx) ?: ""}".trim(), true, ink, "Your KOReader settings and KoSync are untouched.")
+            Ko.Installed -> StatusRow("KOReader", "Installed ${ReaderApps.koReaderVersion(ctx) ?: ""}".trim(), true, ink, "KOReader settings and KoSync untouched.")
         }
-        SmallText("You can skip this and use the native XTEINK reader. You can install KOReader later from Settings.", ink)
+        SmallText("Skip to use the native reader. Install later in Settings.", ink)
     }
 }
 
