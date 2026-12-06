@@ -82,7 +82,6 @@ fun hmS(seconds: Long): String { val m = seconds / 60; return if (m < 60) "${m}m
 private fun WorldScreen(ink: Color, paper: Color, tick: Int, openWeek: String?, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val type = LocalPocketType.current
-    val live = rememberLiveWorld(tick)
     val rev by RecapStore.rev.collectAsState()
     var recaps by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var open by remember { mutableStateOf<String?>(openWeek) }
@@ -93,33 +92,10 @@ private fun WorldScreen(ink: Color, paper: Color, tick: Int, openWeek: String?, 
     if (shown != null) { RecapView(shown, ink, paper) { open = null }; return }
 
     Column(Modifier.fillMaxSize().background(paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        PocketTopBar("My world", ink, onClose) {
-            Text("Theme", color = ink, fontSize = type.label, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable { PocketSettingsActivity.start(ctx, "Growth Theme") }.padding(horizontal = 10.dp, vertical = 12.dp))
-        }
+        PocketTopBar("Weekly recaps", ink, onClose)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PocketTokens.screenPad)) {
-            if (live == null) { Text("Gathering your progress…", color = ink, fontSize = type.body, modifier = Modifier.padding(vertical = 24.dp)); return@Column }
-            val w = live.world
-            WorldImage(w, ink, paper, Modifier.fillMaxWidth())
-            Text(w.stageName, color = ink, fontSize = type.heading, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-            if (w.stage < GrowthRules.STAGE_POINTS.size - 1) {
-                val lo = GrowthRules.STAGE_POINTS[w.stage]; val hi = GrowthRules.STAGE_POINTS[w.stage + 1]
-                PocketProgress(((w.points - lo).toFloat() / (hi - lo)).coerceIn(0f, 1f), ink, Modifier.fillMaxWidth().padding(top = 6.dp))
-                Text("${hi - w.points} growth points to ${GrowthWorld.stageName(w.theme, w.stage + 1).lowercase()}", color = PocketTokens.secondary(ink), fontSize = type.caption)
-            }
-            w.pointsToNext?.let { Text("Next: ${w.nextLabel} in $it points", color = PocketTokens.secondary(ink), fontSize = type.caption) }
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Fig("${live.todayPoints}", "today", ink); Fig("${live.weekPoints}", "this week", ink)
-                Fig("${live.readingPoints}", "from reading", ink); Fig("${live.focusPoints}", "from focus", ink)
-            }
-            Section("Today", ink)
-            if (live.today.isEmpty()) Text("Nothing new yet today. Reading or a completed focus session adds growth.", color = PocketTokens.secondary(ink), fontSize = type.body)
-            live.today.takeLast(6).forEach { Line(eventText(it), ink) }
-            Section("This week", ink)
-            if (live.week.isEmpty()) Text("No new growth this week yet. Everything you've grown stays.", color = PocketTokens.secondary(ink), fontSize = type.body)
-            live.week.takeLast(8).forEach { Line(eventText(it), ink) }
-            Section("Weekly recaps", ink)
+            Text("One recap per Monday–Sunday week, made on this device after Sunday. Each keeps your world as it stood that week.",
+                color = PocketTokens.secondary(ink), fontSize = type.caption, modifier = Modifier.padding(top = 6.dp))
             if (recaps.isEmpty()) Text("Your first recap appears after your first full Monday–Sunday week.", color = PocketTokens.secondary(ink), fontSize = type.body)
             recaps.forEach { r ->
                 Row(Modifier.fillMaxWidth().clickable { open = r.optString("week") }.padding(vertical = 10.dp)) {

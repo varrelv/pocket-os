@@ -41,14 +41,14 @@
     var bat = d && d.battery != null ? ' · ' + d.battery + '%' + (d.charging ? ' ⚡' : '') : '';
     txt.textContent = s === 'offline' ? 'S4 offline' : 'S4' + bat;
     ban.innerHTML = s === 'offline'
-      ? '<div class="banner">' + icon('cloudoff') + '<span>Your S4 is not reachable. Check that Pocket Hub is running and you are on the same Wi-Fi. Reconnecting automatically…</span></div>'
+      ? '<div class="banner">' + icon('cloudoff') + '<span>Your S4 is not reachable. Pocket Hub runs only while its screen is open on the S4: open it there, and check you are on the same Wi-Fi. Reconnecting automatically…</span></div>'
       : '';
   }
   function refreshDevice() {
     PH.api('device').then(function (d) { PH.conn.device = d; updateConn(); }).catch(function () {});
   }
   document.addEventListener('ph:conn', updateConn);
-  setInterval(function () { if (PH.shellReady && !document.hidden && PH.conn.state !== 'offline') refreshDevice(); }, 120000);
+  setInterval(function () { if (PH.shellReady && !document.hidden && PH.conn.state !== 'offline') refreshDevice(); }, 20000); // also the session heartbeat: the S4 closes Pocket Hub when it stops hearing from this page
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && PH.shellReady) { refreshDevice(); }
   });
@@ -140,7 +140,7 @@
       var c = typeof secret === 'string' ? secret : code();
       if (!c || (typeof secret !== 'string' && c.length !== 6)) { setMsg('Enter all six digits.'); return; }
       busy = true; setMsg('Pairing…');
-      pair(c).then(function () { busy = false; }, function (e) { busy = false; setMsg(e.offline ? 'Your S4 is not reachable. Is Pocket Hub running?' : e.message); ins.forEach(function (x) { x.value = ''; }); ins[0].focus(); });
+      pair(c).then(function () { busy = false; }, function (e) { busy = false; setMsg(e.offline ? 'Your S4 is not reachable. Is Pocket Hub open on the S4?' : e.message); ins.forEach(function (x) { x.value = ''; }); ins[0].focus(); });
     }
     function setMsg(t) { PH.$('[data-msg]', root).textContent = t; }
     var m = location.hash.match(/pair=([A-Za-z0-9_-]+)/);
@@ -170,7 +170,7 @@
     PH.shellReady = false;
     var root = PH.$('#root');
     root.innerHTML = '<div class="pair"><div class="logo">' + icon('logo') + '</div><h1>Pocket Hub</h1>' +
-      '<p>Your S4 is not reachable right now. On the S4, open <b>Pocket Hub</b> and tap <b>Start</b>, and make sure this device is on the same Wi-Fi.</p>' +
+      '<p>Your S4 is not reachable right now. On the S4, open <b>Pocket Hub</b> (it starts by itself, and closes when you leave that screen or this page goes quiet for a few minutes), and make sure this device is on the same Wi-Fi.</p>' +
       '<button class="btn" data-retry style="min-width:200px">' + icon('refresh') + 'Try again</button>' +
       '<p class="faint" style="margin-top:14px;font-size:13px">Retrying automatically. Your pairing is kept.</p>' +
       '<div class="tagline">Your personal space, beyond the screen.</div></div>';

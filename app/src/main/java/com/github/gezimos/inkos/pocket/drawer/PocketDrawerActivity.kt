@@ -120,7 +120,13 @@ private object IconCache {
     @Synchronized fun put(k: String, v: ImageBitmap) { map[k] = v }
 }
 
-private val GRAY = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+/** Grey, then a contrast lift (x1.5 around mid grey): coloured app icons read as dark ink on the E-Ink panel, like the Home shortcuts. */
+private val GRAY = ColorFilter.colorMatrix(ColorMatrix().apply {
+    setToSaturation(0f)
+    val c = 1.5f; val t = (1f - c) * 0.5f * 255f
+    val contrast = ColorMatrix(floatArrayOf(c, 0f, 0f, 0f, t, 0f, c, 0f, 0f, t, 0f, 0f, c, 0f, t, 0f, 0f, 0f, 1f, 0f))
+    timesAssign(contrast)
+})
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -163,15 +169,15 @@ private fun DrawerScreen(ink: Color, paper: Color, pageSteps: Int, pageDir: () -
                     }
                     // Same tile as the Home shortcuts: 56dp outlined rounded square.
                     Box(
-                        Modifier.size(56.dp).border(2.dp, ink, RoundedCornerShape(12.dp)).background(paper, RoundedCornerShape(12.dp)),
+                        Modifier.size(56.dp).border(com.github.gezimos.inkos.pocket.PocketTokens.outline, ink, RoundedCornerShape(12.dp)).background(paper, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        icon?.let { Image(it, contentDescription = null, colorFilter = GRAY, modifier = Modifier.size(32.dp)) }
+                        icon?.let { Image(it, contentDescription = null, colorFilter = GRAY, modifier = Modifier.size(34.dp)) }
                     }
                     Text(
-                        app.label, color = ink, fontSize = type.caption, fontWeight = FontWeight.SemiBold,
+                        app.label, color = ink, fontSize = type.label, fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        lineHeight = type.caption * 1.15f, modifier = Modifier.padding(top = 4.dp)
+                        lineHeight = type.label * 1.1f, modifier = Modifier.padding(top = 4.dp)
                     )
                 }
             }

@@ -18,7 +18,7 @@ android {
         // Pocket OS: versionCode grows with every CI run so each APK installs as an update.
         // applicationId stays "app.inkos" for now because inkOS code refers to its own package id.
         versionCode = 101013 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
-        versionName = "0.6-pocket.12"
+        versionName = "0.6-pocket.13"
         buildConfigField("boolean", "POCKET_HOME", "true")
     }
 

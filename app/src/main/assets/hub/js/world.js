@@ -85,11 +85,10 @@
     el.innerHTML = '<div class="row"><a class="icon-btn" href="#/overview" aria-label="Back">' + icon('back') + '</a></div><h1 class="h-display">My world</h1>' +
       '<p class="muted" style="margin:0 2px">Grown on your S4 by reading and completed focus sessions. Pocket Hub shows it exactly as Pocket OS builds it.</p>' +
       '<div data-hero class="mt"></div><div data-body class="mt">' + PH.skeleton(2, 200) + '</div>';
-    var themesP = PH.api('gamification/themes');
     PH.worldHero(PH.$('[data-hero]', el), { links: false }).then(function (w) {
       if (!w) return;
-      Promise.all([themesP, PH.api('gamification'), PH.api('gamification/milestones'), PH.api('recaps').catch(function () { return { recaps: [] }; })]).then(function (r) {
-        var themes = r[0].themes, g = r[1], ms = r[2], rc = r[3];
+      Promise.all([PH.api('gamification'), PH.api('gamification/milestones'), PH.api('recaps').catch(function () { return { recaps: [] }; })]).then(function (r) {
+        var g = r[0], ms = r[1], rc = r[2];
         var h = '<div class="two"><div>' +
           '<div class="h-section"><h2>Today</h2></div>' + evList(w.today, 'Nothing new yet today. Reading or a completed focus session on the S4 adds growth.') +
           '<div class="h-section"><h2>This week</h2><span class="faint" style="font-size:13px;font-weight:650">+' + w.weekPoints + ' growth</span></div>' + evList(w.week, 'No new growth this week yet. Everything you have grown stays.') +
@@ -97,28 +96,10 @@
           '<div><div class="k">World</div><div class="v">' + w.points + ' pts</div></div></div></div>' +
           '</div><div>' +
           '<div class="h-section"><h2>Weekly recaps</h2><a href="#/recaps">All</a></div>' + recapList(rc.recaps.slice(0, 4)) +
-          '<div class="h-section"><h2>World theme</h2></div><div class="theme-grid">' + themes.map(function (t) {
-            return '<button class="glass theme-card tap' + (t.selected ? ' on' : '') + '" data-theme="' + esc(t.id) + '" aria-pressed="' + t.selected + '"><div class="scene"><img alt="" src="' + PH.sceneUrl('reading', 480, t.id) + '" data-hide-on-error></div>' +
-              '<div class="body"><b>' + esc(t.label) + '</b><span>' + esc(t.description) + '</span></div><span class="check">' + icon('check') + '</span></button>';
-          }).join('') + '</div><p class="faint" style="font-size:13px;margin:8px 4px">Switching themes never resets your progress. The S4 and Pocket Hub always show the same theme.</p>' +
+          '<p class="faint" style="font-size:13px;margin:12px 4px">The theme is chosen on the S4, in Pocket OS Settings. Your progress is shared by every theme.</p>' +
           '</div></div>';
         h += '<div class="two">' + mlist('Reading milestones', ms.reading) + mlist('Focus milestones', ms.focus) + '</div>';
         PH.$('[data-body]', el).innerHTML = h;
-        PH.$$('[data-theme]', el).forEach(function (b) {
-          b.onclick = function () {
-            if (b.classList.contains('on')) return;
-            // Optimistic: the chosen card highlights at once; the S4 is then updated and the world redrawn.
-            var prev = PH.$('.theme-card.on', el);
-            PH.$$('.theme-card', el).forEach(function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
-            PH.api('gamification/theme', { method: 'POST', json: { id: b.getAttribute('data-theme') } }).then(function () {
-              PH.sceneV = Date.now(); PH.toast('Theme changed on the S4');
-              PH.worldHero(PH.$('[data-hero]', el), { links: false });
-            }).catch(function (e) {
-              PH.$$('.theme-card', el).forEach(function (x) { x.classList.toggle('on', x === prev); });
-              PH.toast(e.message);
-            });
-          };
-        });
       }).catch(function (e) { PH.$('[data-body]', el).innerHTML = PH.errorBox(e); });
     });
     function evList(arr, empty) {

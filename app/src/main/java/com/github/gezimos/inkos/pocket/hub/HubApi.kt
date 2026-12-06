@@ -129,7 +129,7 @@ class HubApi(private val ctx: Context) {
             // Growth (S4 is authoritative)
             method == "GET" && p == "/api/v1/gamification" -> json(gamification())
             method == "GET" && p == "/api/v1/gamification/themes" -> json(themes())
-            method == "POST" && p == "/api/v1/gamification/theme" -> setTheme(r)
+            // Themes are changed only in Pocket OS Settings on the S4; the web companion shows the current theme read-only.
             method == "GET" && p == "/api/v1/gamification/milestones" -> json(milestones())
             method == "GET" && p == "/api/v1/gamification/scene.png" -> scene(r)
             // Growth world (canonical state built on the S4) and Weekly Recaps

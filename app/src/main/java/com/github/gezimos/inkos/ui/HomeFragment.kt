@@ -463,9 +463,17 @@ class HomeFragmentCompose : Fragment() {
                                 com.github.gezimos.inkos.pocket.system.SystemGuard.topEdgeGuardPx(requireContext()) else 0f
                         )
                         .pointerInput(Unit) {
+                            // A deliberate pinch only: the zoom must shrink by >= 25% in one continuous gesture. The old
+                            // trigger fired on a 1% change in a single frame, so E-Ink touch jitter or a resting second finger opened the menu.
+                            var pinch = 1f
+                            var lastPinchEvent = 0L
                             detectTransformGestures { _, _, zoom, _ ->
                                     val currentTime = System.currentTimeMillis()
-                                    if (zoom < 0.99f && currentTime - lastPinchTriggerTime.value > 800L) {
+                                    if (currentTime - lastPinchEvent > 300L) pinch = 1f
+                                    lastPinchEvent = currentTime
+                                    pinch *= zoom
+                                    if (pinch < 0.75f && currentTime - lastPinchTriggerTime.value > 800L) {
+                                        pinch = 1f
                                         lastPinchTriggerTime.value = currentTime
                                         try { VibrationHelper.trigger(VibrationHelper.Effect.CLICK) } catch (_: Exception) {}
                                         showQuickMenuWithAuth()

@@ -224,17 +224,24 @@ PH.copy = function (text) {
 };
 
 /* ---------- covers ---------- */
-PH.coverTint = function (seed) {
-  var tints = [['#f1dfb8', '#e7c98a'], ['#dfe6f2', '#c3cfe6'], ['#f3dde5', '#e6c0cf'], ['#e4e9df', '#cdd8c4'], ['#efe4d8', '#ddc8b0'], ['#e8e3f1', '#d0c6e6']];
-  return tints[PH.hash(seed || '') % tints.length];
-};
-/** Book cover; when the S4 has no cover image, a typographic placeholder (title + author only, nothing invented). */
+/** Solid placeholder colours, picked deterministically from the book's identity so a book keeps its colour everywhere. */
+PH.COVER_COLORS = ['#C8553D', '#2F5D62', '#6D597A', '#B08968', '#355C7D', '#7A9E7E', '#9C6644', '#4A4E69', '#BC6C25', '#5F7A61', '#8E5572', '#3D5A80'];
+PH.coverColor = function (b) { return PH.COVER_COLORS[PH.hash(String(b.id || b.title || '')) % PH.COVER_COLORS.length]; };
+/** Book cover, nothing but the image (title and author live under it, never on it). Without an image: a solid colour with a book mark. */
 PH.cover = function (b, cls) {
-  var t = PH.coverTint(b.title);
-  return '<div class="cover ' + (cls || '') + '" style="background:linear-gradient(160deg,' + t[0] + ',' + t[1] + ')">' +
-    '<div class="ph"><b>' + PH.esc(b.title) + '</b><span>' + PH.esc(b.author || '') + '</span></div>' +
+  return '<div class="cover ' + (cls || '') + '" style="background:' + PH.coverColor(b) + '">' +
+    '<div class="ph">' + PH.icon('book') + '</div>' +
     '<img loading="lazy" alt="" src="' + PH.esc(b.cover || ('/api/v1/library/' + b.id + '/cover')) + '"></div>';
 };
+/* A loaded cover keeps its own proportions (the box adopts the image's ratio). */
+document.addEventListener('load', function (e) {
+  var t = e.target;
+  if (t && t.tagName === 'IMG' && t.closest && t.closest('.cover') && t.naturalWidth > 1) {
+    var r = t.naturalWidth / t.naturalHeight;
+    t.parentNode.style.aspectRatio = Math.min(1, Math.max(0.5, r)).toFixed(3);
+    var ph = t.parentNode.querySelector('.ph'); if (ph) ph.style.display = 'none';
+  }
+}, true);
 
 /* ---------- data cache ---------- */
 PH.cache = {};

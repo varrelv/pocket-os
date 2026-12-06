@@ -106,14 +106,16 @@ private fun HubScreen(ink: Color, paper: Color, tick: Int, onClose: () -> Unit) 
     Column(Modifier.fillMaxSize().background(paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
         PocketTopBar("Productivity", ink, onClose)
         // Section 1: the user's Growth world, the centrepiece (about the upper half on the S4's 480 x 800 panel).
-        Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = PocketTokens.screenPad)
-            .clickable { com.github.gezimos.inkos.pocket.growth.GrowthWorldActivity.start(ctx) }) {
+        // Display only: the illustration is not a button. Themes change only in Pocket OS Settings.
+        Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = PocketTokens.screenPad)) {
             if (live != null) {
                 val w = live.world
                 com.github.gezimos.inkos.pocket.growth.WorldImage(w, ink, paper, Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(w.stageName, color = ink, fontSize = type.heading, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
                     Text("+${live.weekPoints} this week", color = ink, fontSize = type.caption, fontWeight = FontWeight.SemiBold)
+                    Text("Recaps ›", color = ink, fontSize = type.caption, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 10.dp).clickable { com.github.gezimos.inkos.pocket.growth.GrowthWorldActivity.start(ctx) }.padding(vertical = 6.dp))
                 }
                 Text(live.latest ?: (w.nextLabel?.let { "Next: ${it} in ${w.pointsToNext} growth points" } ?: "Fully grown. Everything you add stays."),
                     color = PocketTokens.secondary(ink), fontSize = type.caption, maxLines = 2)

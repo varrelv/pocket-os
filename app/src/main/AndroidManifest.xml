@@ -16,9 +16,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"
@@ -175,11 +173,6 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:theme="@style/AppTheme" />
-
-        <service
-            android:name="com.github.gezimos.inkos.pocket.hub.PocketHubService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
 
         <activity
             android:name="com.github.gezimos.inkos.pocket.PocketLibraryActivity"

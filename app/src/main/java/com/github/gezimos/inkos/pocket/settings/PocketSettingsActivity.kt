@@ -36,7 +36,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.ViewCarousel
+import androidx.compose.material.icons.outlined.LocalLibrary
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Spa
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -114,6 +130,10 @@ class PocketSettingsActivity : com.github.gezimos.inkos.pocket.PocketActivity() 
     }
 }
 
+/** Settings theme previews: a flourishing, fully grown world per theme. Never the user's own progress. */
+private const val SHOWCASE_POINTS = 8000
+private const val SHOWCASE_SEED = 12345L
+
 private val SECTIONS = listOf(
     "Display & Typography", "Home Screen", "Book Carousel", "My Library", "Reading Insights",
     "Productivity", "Growth Theme", "App Drawer", "Gestures & Navigation", "System Interface",
@@ -127,22 +147,34 @@ private val SHORT = listOf(
     "Device", "Pocket Hub", "Data", "About"
 )
 
+/** One icon per Settings section, same order as [SECTIONS]. */
+private val SECTION_ICONS = listOf(
+    Icons.Outlined.TextFields, Icons.Outlined.Home, Icons.Outlined.ViewCarousel, Icons.Outlined.LocalLibrary, Icons.Outlined.BarChart,
+    Icons.Outlined.CheckCircle, Icons.Outlined.Spa, Icons.Outlined.Apps, Icons.Outlined.TouchApp, Icons.Outlined.PhoneAndroid,
+    Icons.Outlined.Wifi, Icons.Outlined.Sync, Icons.Outlined.Storage, Icons.Outlined.Info
+)
+
+/** Same tile language as the Home shortcuts: outlined 56dp rounded square, icon inside, label underneath. */
 @Composable
 private fun OverviewGrid(ink: Color, open: (Int) -> Unit) {
     val type = LocalPocketType.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SHORT.chunked(2).forEachIndexed { r, pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEachIndexed { c, label ->
-                    val i = r * 2 + c
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 48.dp)
-                            .border(PocketTokens.hairline, ink, RoundedCornerShape(PocketTokens.radius))
-                            .clickable { open(i) }.padding(horizontal = 12.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) { Text(label, color = ink, fontSize = type.body, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SHORT.indices.toList().chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                row.forEach { i ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.weight(1f).clickable { open(i) }.padding(vertical = 4.dp)
+                    ) {
+                        Box(
+                            Modifier.size(56.dp).border(PocketTokens.outline, ink, RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
+                        ) { Icon(SECTION_ICONS[i], contentDescription = SHORT[i], tint = ink, modifier = Modifier.size(28.dp)) }
+                        Text(SHORT[i], color = ink, fontSize = type.label, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            modifier = Modifier.padding(top = 4.dp))
+                    }
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -330,19 +362,13 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
         "Growth Theme" -> {
             // One authoritative selection (GrowthThemeState): the card, its preview and every other screen update at once.
             val current = com.github.gezimos.inkos.pocket.growth.rememberGrowthTheme()
-            val live = com.github.gezimos.inkos.pocket.growth.rememberLiveWorld()
-            val points = live?.world?.points ?: 0
-            val seed = remember { com.github.gezimos.inkos.pocket.growth.WorldStore.seed(ctx) }
-            Text("Your progress is shared by every theme. Switching never resets it.", color = ink, fontSize = LocalPocketType.current.caption,
-                modifier = Modifier.padding(bottom = 4.dp))
+            Text("Previews show each theme fully grown. Your own progress is shared by every theme, and switching never resets it.", color = ink,
+                fontSize = LocalPocketType.current.caption, modifier = Modifier.padding(bottom = 4.dp))
             com.github.gezimos.inkos.pocket.growth.GrowthTheme.entries.forEach { t ->
-                val preview = remember(t, points, seed, cfg) {
-                    com.github.gezimos.inkos.pocket.growth.GrowthWorld.build(t, points, seed, com.github.gezimos.inkos.pocket.growth.WorldStore.season(ctx))
-                }
+                // Showcase only: a fixed, fully grown world (not the user's progress), always in summer.
+                val preview = remember(t) { com.github.gezimos.inkos.pocket.growth.GrowthWorld.build(t, SHOWCASE_POINTS, SHOWCASE_SEED, "summer") }
                 ThemeOption(t, preview, t == current, ink, paper) { com.github.gezimos.inkos.pocket.growth.GrowthTheme.select(ctx, t) }
             }
-            Toggle("Seasons", com.github.gezimos.inkos.pocket.growth.WorldStore.seasonsOn(ctx), ink,
-                "Forest trees follow the calendar: blossom, summer green, autumn colour, winter snow.") { v -> put("world_seasons", v) }
         }
         "App Drawer" -> {
             Toggle("Search bar", prefs.appDrawerSearchEnabled, ink) { v -> edit { appDrawerSearchEnabled = v } }
@@ -407,7 +433,7 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
             val hub by com.github.gezimos.inkos.pocket.hub.PocketHub.state.collectAsState()
             val paired by com.github.gezimos.inkos.pocket.hub.HubAuth.sessions.collectAsState()
             LaunchedEffect(Unit) { com.github.gezimos.inkos.pocket.hub.HubAuth.init(ctx) }
-            ValueRow("Pocket Hub", if (hub.running) "On" else "Off", ink, hub.address) {
+            ValueRow("Pocket Hub", if (hub.running) "On" else "›", ink, hub.address ?: "Starts when you open it, stops when you leave.") {
                 com.github.gezimos.inkos.pocket.hub.PocketHubActivity.start(ctx)
             }
             ValueRow("Paired browsers", "${paired.size}", ink)
@@ -417,6 +443,17 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
         }
         "Data & Diagnostics" -> {
             val files = remember(resumeTick) { PocketAccess.hasAllFiles(ctx) }
+            // Read-only display facts. Pocket OS never writes resolution, density, font scale or overscan; if native
+            // Settings looks clipped, these values (and the component it opens) show whether the display itself differs.
+            val displayInfo = remember(resumeTick) {
+                val c = ctx.resources.configuration
+                val dm = ctx.resources.displayMetrics
+                val forced = runCatching { Settings.Global.getString(ctx.contentResolver, "display_size_forced") }.getOrNull()
+                val native = PocketDock.nativeSettings(ctx)?.component?.flattenToShortString() ?: "none (system Settings)"
+                "${dm.widthPixels}x${dm.heightPixels}px · ${dm.densityDpi}dpi · sw${c.smallestScreenWidthDp}dp · font ${c.fontScale}x · " +
+                    "size override: ${forced ?: "none"} · Settings opens: $native"
+            }
+            ValueRow("Display check", null, ink, displayInfo)
             ValueRow("File access", if (files) "Allowed" else "Not allowed", ink, "Needed to find books, history and statistics.") {
                 ctx.findActivity()?.let { PocketAccess.request(it) }
             }
@@ -529,7 +566,7 @@ private fun openOriginalLauncher(ctx: Context) {
     }
 }
 
-/** Growth theme choice: preview of the user's own world in this theme, name, short description, selection state. */
+/** Growth theme choice: showcase preview of the theme, name, short description, selection state. */
 @Composable
 private fun ThemeOption(t: com.github.gezimos.inkos.pocket.growth.GrowthTheme, preview: com.github.gezimos.inkos.pocket.growth.GrowthWorld.State,
                         selected: Boolean, ink: Color, paper: Color, onClick: () -> Unit) {
@@ -545,7 +582,7 @@ private fun ThemeOption(t: com.github.gezimos.inkos.pocket.growth.GrowthTheme, p
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(t.label, color = ink, fontSize = type.body, fontWeight = FontWeight.Bold)
             Text(t.description, color = ink, fontSize = type.caption)
-            if (selected) Text("Selected · " + preview.stageName, color = ink, fontSize = type.caption, fontWeight = FontWeight.Bold)
+            if (selected) Text("Selected", color = ink, fontSize = type.caption, fontWeight = FontWeight.Bold)
         }
         Text(if (selected) "●" else "○", color = ink, fontSize = type.body, modifier = Modifier.padding(start = 8.dp))
     }
