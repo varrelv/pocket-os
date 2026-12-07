@@ -27,6 +27,8 @@ Therefore, preserving KOSync alone would **not** preserve the existing Reading I
 
 KOSync's standard progress payload is position-oriented. It does not, by itself, synchronize the detailed page-duration records that Pocket OS currently uses for reading minutes, sessions, calendar activity and Growth. Do not promise cross-device aggregation of those statistics unless a separate, explicitly designed stats-sync mechanism is implemented and tested.
 
+**Important possible exception: CrossPoint Sync statistics integration.** If the user's current statistics workflow uses the CrossPoint Sync server together with its companion KOReader statistics plugin (rather than only Pocket OS's local database reader), that companion plugin is a separate compatibility requirement. Its published documentation describes uploading reading time, daily activity and page history after a successful ordinary KOSync progress upload, using a dedicated server endpoint. In that setup, preserving the built-in KOSync plugin alone is not enough: preserve or deliberately port the companion statistics plugin, its expected endpoint/payload, and the server-side compatibility. The server must support the corresponding stats endpoint. Confirm whether this is the user's actual setup before implementation; do not assume the stock KOSync protocol carries those statistics.
+
 ## What exists in Pocket OS today
 
 - `PocketBooks.kt` opens EPUBs with `ACTION_VIEW` and the selected default reader package.
