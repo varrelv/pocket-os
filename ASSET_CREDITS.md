@@ -20,10 +20,14 @@ Status key: **Verified** means the licence text was read from the pack. **Unveri
 
 Sprite files are copied or cropped from the packs and converted for the S4 E-Ink panel. Pixel art is not resampled. The mapping from each sprite to its pack is in `tools/world/prepare_world_assets.py`.
 
+## Permission
+
+The project owner reports written permission from the creators of Pixel Farm Animals (reodesuxz) and the Aquarium Fish/Plants Pack (xCookiekin) to ship these sprites in the app. The written permission is held by the owner and is not in this repository.
+
 ## Open items before public release
 
-1. **Aquarium Fish/Plants Pack:** its listed terms prohibit redistribution. Decide whether shipping these sprites in the APK is allowed, or remove them from the build.
-2. **Pixel Farm Animals:** the licence forbids redistributing the asset files. Confirm with the creator whether shipping prepared sprites inside the APK counts as redistribution. If not, remove these sprites from the build.
+1. **Aquarium Fish/Plants Pack:** its listed terms prohibit redistribution. Owner reports permission; keep a copy of the written permission with the project records.
+2. **Pixel Farm Animals:** the licence forbids redistributing the asset files. Owner reports permission; keep a copy of the written permission with the project records.
 3. **Source URLs:** the listing URLs for Pixel Farm Animals and the Aquarium pack are owner-supplied and should be checked against the live pages before publishing.
 
-Until items 1 and 2 are resolved, do not describe these packs as fully cleared for public distribution.
+Until the written permissions are filed, do not describe these packs as fully cleared for public distribution.
