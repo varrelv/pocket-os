@@ -1,0 +1,6 @@
+Pocket OS README image assets
+
+The app screenshots in docs/img/readme/ are taken from the user's previously shared Pocket OS / XTEINK S4 screenshots.
+The three Growth world illustrations are crops from the actual in-app Growth Theme selection previews (baseline/default theme previews), enlarged with nearest-neighbour scaling to preserve their pixel-art appearance. They are not newly invented gameplay scenes.
+
+Copy the docs/ folder into the root of the Pocket OS repository. The README.md file supplied separately references these paths.
