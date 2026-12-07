@@ -277,7 +277,15 @@ object PocketStore {
                 if (prev != null && prev.size == e.size && prev.lastModified == e.lastModified && prevCoverOk) {
                     found += prev.copy(relPath = e.relPath, fileName = e.name)
                 } else {
-                    val info = EpubMeta.read(ctx, e.uri, hash(e.uri))
+                    // Metadata extraction is best-effort: a single malformed EPUB must
+                    // never abort the library scan. The filename remains a usable title fallback.
+                    val info = try {
+                        EpubMeta.read(ctx, e.uri, hash(e.uri))
+                    } catch (_: Exception) {
+                        EpubInfo(null, null, null, null)
+                    } catch (_: OutOfMemoryError) {
+                        EpubInfo(null, null, null, null)
+                    }
                     found += LibraryBook(e.uri, e.name, e.relPath, e.size, e.lastModified,
                         info.title, info.author, info.series, info.coverFile)
                 }
