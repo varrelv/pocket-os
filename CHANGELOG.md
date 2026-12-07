@@ -1,5 +1,15 @@
 # Changelog
 
+## Pocket OS 0.6-pocket.17 (beta preparation) - December 2026
+
+### Changed
+- Instagram Stories: Book Story and Weekly Growth Recap share one visual identity: off-white paper, black type, editorial separator, and the same "Made with Pocket OS" footer with the project link.
+- Weekly Growth Recap: layout reworked for clearer hierarchy and scanning; empty frame instead of placeholder text when a book has no cover.
+- README rewritten as the Pocket OS landing page. Added ASSET_CREDITS.md.
+
+### Fixed
+- Book Story export no longer fails for a book without a cover image (missing colour helper).
+
 ## Pocket OS 0.6-pocket.16 (build 22, CI run 22) - December 2026
 
 Pocket OS is a fork of inkOS for the XTEINK S4. Upstream entries below are kept unchanged.

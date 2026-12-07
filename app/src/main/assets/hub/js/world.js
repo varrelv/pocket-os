@@ -155,10 +155,8 @@
         var world = res[0], mark = res[1], covers = res.slice(2);
         var c = document.createElement('canvas'); c.width = SW; c.height = SH;
         var x = c.getContext('2d');
-        // Background: Pocket OS yellow, soft white glow behind the world.
-        x.fillStyle = '#EDB953'; x.fillRect(0, 0, SW, SH);
-        var g = x.createRadialGradient(SW / 2, 700, 80, SW / 2, 700, 900); g.addColorStop(0, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-        x.fillStyle = g; x.fillRect(0, 0, SW, SH);
+        // Background: the shared Story paper (same as the Book Story), black type, no gradients.
+        x.fillStyle = PH.story.paper; x.fillRect(0, 0, SW, SH);
         // 1. Brand + week
         var y = TOP + 10;
         x.fillStyle = '#000'; rr(x, 60, y, 76, 76, 22); x.fill();
@@ -182,6 +180,7 @@
         y = wy + wh + 82;
         x.fillStyle = '#000'; x.font = '800 60px "PH Inter"';
         x.fillText(fit(x, gr.headline || '', 960, 60, 800, '"PH Inter"'), 60, y);
+        x.fillStyle = '#000'; x.fillRect(60, y + 30, 80, 3); // editorial separator, as in the Book Story
         // 3. Stats (only those KOReader actually recorded)
         var rd = r.reading, stats = [];
         if (rd) {
@@ -192,12 +191,13 @@
         } else if (r.focus && r.focus.sessions) {
           stats.push([String(r.focus.sessions), 'focus sessions']); stats.push([r.focus.minutes + 'm', 'focused']);
         }
-        y += 34;
+        y += 62;
         if (stats.length) {
           var cw = (960 - (stats.length - 1) * 18) / stats.length;
           stats.forEach(function (s, i) {
             var sx = 60 + i * (cw + 18);
             x.fillStyle = '#fff'; rr(x, sx, y, cw, 132, 28); x.fill();
+            x.lineWidth = 2; x.strokeStyle = PH.story.rule; rr(x, sx, y, cw, 132, 28); x.stroke();
             x.fillStyle = '#000'; x.font = '800 50px "PH Inter"'; x.fillText(fit(x, s[0], cw - 40, 50, 800, '"PH Inter"'), sx + 22, y + 66);
             x.font = '600 26px "PH Inter"'; x.fillStyle = '#3a3a3a'; x.fillText(s[1], sx + 22, y + 108);
           });
@@ -215,7 +215,7 @@
             var cv = covers[i];
             x.save(); rr(x, bx, by, bw, bh, 10); x.clip();
             if (cv) { var s = Math.max(bw / cv.width, bh / cv.height); x.drawImage(cv, bx + (bw - cv.width * s) / 2, by + (bh - cv.height * s) / 2, cv.width * s, cv.height * s); }
-            else { x.fillStyle = '#fff'; x.fillRect(bx, by, bw, bh); x.fillStyle = '#000'; x.font = '700 18px "PH Inter"'; x.fillText(fit(x, b.title, bw - 16, 18, 700, '"PH Inter"'), bx + 8, by + 34); }
+            else { x.fillStyle = '#fff'; x.fillRect(bx, by, bw, bh); } // no cover: an empty frame; the title sits beside it
             x.restore();
             x.lineWidth = 3; x.strokeStyle = '#000'; rr(x, bx, by, bw, bh, 10); x.stroke();
             var tx = bx + bw + 14, tmax = colW - bw - 24;
@@ -228,6 +228,7 @@
           y += bh;
           if (all.length > books.length) { x.fillStyle = '#000'; x.font = '600 26px "PH Inter"'; x.fillText('+ ' + (all.length - books.length) + ' more in Pocket Hub', 60, Math.min(y + 42, BOTTOM)); }
         }
+        PH.story.footer(x, false);
         return c;
       });
     function wrap(x, text, X, Y, maxW, lh, maxLines) {

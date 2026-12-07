@@ -235,6 +235,36 @@ PH.wash = function (b) {
   w.innerHTML = '<i></i><b style="background-image:url(\'/api/v1/library/' + encodeURIComponent(b.id) + '/cover\')"></b>';
   m.insertBefore(w, m.firstChild);
 };
+/* Shared Instagram Story identity (Book Story and Weekly Recap): off-white paper, black type, one footer. */
+PH.story = {
+  W: 1080, H: 1920, SAFE_TOP: 250, SAFE_BOTTOM: 340,
+  paper: '#FBF8F1', ink: '#0d0d0f', sub: 'rgba(13,13,15,.6)', rule: 'rgba(13,13,15,.14)',
+  url: 'github.com/varrelv/pocket-os',
+  img: null, // the Pocket OS mark once loaded (drawn only when present)
+  /** Maker's signature at the bottom of every Story. Discreet: a small mark, one line, one URL. */
+  footer: function (x, dark) {
+    var markImg = PH.story.img;
+    var cx = PH.story.W / 2, ink = dark ? '#FFFFFF' : PH.story.ink, sub = dark ? 'rgba(255,255,255,.7)' : PH.story.sub;
+    var y = PH.story.H - 190;
+    x.save();
+    x.fillStyle = dark ? 'rgba(255,255,255,.35)' : PH.story.rule; x.fillRect(cx - 40, y - 56, 80, 3);
+    if (markImg) { x.filter = dark ? 'invert(1)' : 'none'; x.drawImage(markImg, cx - 20, y - 36, 40, 40); x.filter = 'none'; }
+    x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+    x.fillStyle = ink; x.font = '600 30px "PH Inter"'; x.fillText('Made with Pocket OS', cx, y + 40);
+    x.fillStyle = sub; x.font = '500 26px "PH Inter"'; x.fillText(PH.story.url, cx, y + 80);
+    x.restore();
+  }
+};
+(function () { var i = new Image(); i.onload = function () { PH.story.img = i; }; i.src = '/icons/mark.svg'; })();
+/* Gradient pair for a story's fallback cover (no cover image): a light and a deeper tone of the book's own colour. */
+PH.coverTint = function (seed) {
+  var base = PH.COVER_COLORS[PH.hash(String(seed || '')) % PH.COVER_COLORS.length];
+  var n = parseInt(base.slice(1), 16), r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255;
+  var mix = function (v, t) { return Math.round(v + (255 - v) * t); };
+  var lite = 'rgb(' + mix(r, .35) + ',' + mix(g, .35) + ',' + mix(b, .35) + ')';
+  var deep = 'rgb(' + Math.round(r * .8) + ',' + Math.round(g * .8) + ',' + Math.round(b * .8) + ')';
+  return [lite, deep];
+};
 PH.coverColor = function (b) { return PH.COVER_COLORS[PH.hash(String(b.id || b.title || '')) % PH.COVER_COLORS.length]; };
 /** Book cover, nothing but the image (title and author live under it, never on it). Without an image: a solid colour with a book mark. */
 PH.cover = function (b, cls) {

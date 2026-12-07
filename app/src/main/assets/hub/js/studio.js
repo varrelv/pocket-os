@@ -242,6 +242,7 @@
       if (text && reflection) bottom = block(ctx, reflection, { font: fontStr(st, st.size * 0.7, { italic: true }), color: sub, size: st.size * 0.7, lineH: 1.4, width: tw, cx: cx, y: bottom + 24, align: st.align });
     }
 
+    PH.story.footer(ctx, dark);
     if (opts.guides) {
       ctx.save(); ctx.fillStyle = 'rgba(237,185,83,0.16)'; ctx.fillRect(0, 0, W, SAFE_TOP); ctx.fillRect(0, H - SAFE_BOTTOM, W, SAFE_BOTTOM);
       ctx.setLineDash([18, 14]); ctx.strokeStyle = 'rgba(237,185,83,0.9)'; ctx.lineWidth = 3;

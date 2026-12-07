@@ -1,15 +1,113 @@
-# Pocket OS (Reader Edition)
+# Pocket OS
 
-Pocket OS is a reading-first Android home screen for the XTEINK S4 (480×800 E-Ink, Android 11, 32-bit ARM). It is a fork of [inkOS](https://github.com/gezimos/inkOS) by gezimos, licensed under GPL-3.0. inkOS's E-Ink and launcher infrastructure is kept; Home is replaced with Pocket OS Home.
+**A little more out of your XTEINK S4.**
+A reading-first experience, with the flexibility of Android.
 
-- **Read:** your library, reading history from KOReader, Reading Insights, and a default reader of your choice (the native XTEINK reader works on its own).
-- **Create:** notes, checklist and a Focus timer.
-- **Grow:** a world that grows with completed Focus sessions and KOReader reading time, with weekly recaps.
-- **Connect:** Pocket Hub, an on-demand local web companion on the same Wi-Fi. Nothing is uploaded.
+Pocket OS started with a simple thought: what if we could get a little more out of the XTEINK S4?
 
-Install by sideloading the APK from the [latest pre-release](https://github.com/varrelv/pocket-os/releases). Current version: 0.6-pocket.16. See [CHANGELOG.md](CHANGELOG.md) and [POCKET_OS.md](POCKET_OS.md).
+It's a small, pocketable E-Ink device that makes reading feel wonderfully intentional. But underneath that simple reading experience is an Android foundation with room to do more.
 
-Not yet verified on device for this build. See the known limitations in the changelog.
+Pocket OS explores that possibility without losing sight of why we bought the device in the first place.
+
+Reading comes first. The rest should make the experience a little more useful, personal and enjoyable, not turn it into another smartphone.
+
+## Product philosophy
+
+**Read something. Write something down. Get something done. Keep growing.**
+
+- **READ**: Your library, reading history, progress and insights. Keep your reading experience at the centre.
+- **CREATE**: Capture thoughts, organise notes, manage checklists and make room for focused work.
+- **GROW**: Let your reading and completed focus sessions contribute to a small world that grows alongside you.
+- **CONNECT**: Bring your device and your other screens together through Pocket Hub, a local companion for supported files and data.
+
+## The idea behind Pocket OS
+
+The word Pocket is intentional. This is a device you can carry with you, keep within reach and make your own.
+
+It is still primarily a reading device. But sometimes you want to write down an idea, remember something for later, organise a few tasks or spend a little time focusing on something that matters.
+
+Pocket OS brings those small experiences closer without asking you to give up the simplicity of E-Ink.
+
+It complements the native XTEINK reading experience rather than replacing it. You can continue using the native reader, choose KOReader if you want it, and retain the flexibility of compatible Android applications.
+
+## A personal project
+
+Pocket OS is a personal project born from curiosity, experimentation and the desire to make a device I enjoy using even more useful.
+
+It has grown through design exploration, Figma-assisted workflows, coding and plenty of iteration.
+
+It's not a commercial product or a claim that the XTEINK S4 needs fixing. It's simply one way of exploring what the device can become.
+
+If you find something useful, spot something that could be better or want to contribute, you're very welcome.
+
+## Features
+
+- **Library and reading:** gallery and list views, covers, reading history and Reading Insights (Today, Stats, Calendar, Books, Growth).
+- **Reader choice:** the native XTEINK reader stays the default path. KOReader is optional. Compatible reader apps can be chosen as default.
+- **Notes, checklist and focus:** plain-text notes with #tags, checklists and To-Do lists, and a Focus timer.
+- **Growth:** three worlds (Botanical Forest, Living Aquarium, Farmstead) that grow from completed focus sessions and reading time, with weekly recaps you can share as a story image.
+- **Pocket Hub:** an on-demand local web companion for your library, highlights, notes, tasks, files and stories.
+- **Settings:** Pocket OS settings for Appearance, Home, Reading, Productivity, Growth and Pocket Hub, plus shortcuts to Android settings.
+
+Screenshots are not yet included in this beta.
+
+## XTEINK S4 specifications and compatibility
+
+| | |
+|---|---|
+| Device | XTEINK S4 |
+| Android | 11 |
+| Screen | 480 × 800, 219 dpi, E-Ink |
+| CPU | 32-bit ARM (`armeabi-v7a`) |
+| Install | APK sideload. Google Play is not required. |
+
+Other devices are not supported or tested.
+
+## Installation and first-run setup
+
+1. Download the latest pre-release APK from the [Releases](https://github.com/varrelv/pocket-os/releases) page.
+2. Allow installs from this source, then install the APK on the S4.
+3. Open Pocket OS. The first-run setup walks you through Wi-Fi (optional), your reader, optional KOReader, permissions and a few essentials. Every step can be skipped and changed later in Settings.
+
+## Native reader and optional KOReader
+
+- The native XTEINK reader works on its own. Pocket OS does not replace it.
+- KOReader is optional. If you choose to install it, Pocket OS fetches the official latest stable release, checks its checksum, and hands it to Android's installer. Nothing installs silently.
+- Pocket OS reads compatible reader-generated history and statistics. It does not assume every reader shares its data, and it never edits reading data.
+
+## Pocket Hub and local data
+
+- Pocket Hub is an on-demand local web server. It starts when you open the Pocket Hub screen and stops when you leave, stop it, or lose Wi-Fi. It is not always on.
+- You pair a browser with a code or QR shown on the S4. Your phone or computer talks directly to the S4 on the same Wi-Fi.
+- Nothing is uploaded to a cloud service.
+
+## Privacy and permissions
+
+- Notes, tasks, focus sessions and preferences are stored on the device.
+- All-files access lets Pocket OS find your books and reading history. It reads them and does not change your books.
+- Install-apps permission is only used to install KOReader, and only if you choose it.
+
+## Beta status and known limitations
+
+This is a **beta**. It is not labelled stable.
+
+- The vendor Settings screen can draw clipped when opened from Pocket OS. Deep links are provided as a workaround.
+- The KOReader download depends on the official release layout and checksums. Its install path has not been verified end to end in every case.
+- Pocket Hub is designed for the same Wi-Fi network. Behaviour on other networks is not tested.
+
+Please report what you find (see below).
+
+## Contributing and bug reports
+
+Open an issue at [github.com/varrelv/pocket-os/issues](https://github.com/varrelv/pocket-os/issues). Please include your S4 software version, what you did, and what you expected. Pull requests are welcome.
+
+## Credits and licences
+
+- Pocket OS is a fork of [inkOS](https://github.com/gezimos/inkOS) by gezimos, licensed under the GNU GPL v3. Pocket OS keeps that licence and the upstream attribution.
+- Growth world sprites come from third-party packs. See [ASSET_CREDITS.md](ASSET_CREDITS.md) for each pack's creator, licence and attribution, including items still being verified.
+- Pocket OS's design and changelog are listed in [POCKET_OS.md](POCKET_OS.md) and [CHANGELOG.md](CHANGELOG.md).
+
+Thanks to the creators of Seedgrown (Kestrelworks) and Pixel Farm Animals (reodesuxz).
 
 ---
 
