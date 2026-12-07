@@ -1,5 +1,7 @@
 # Pocket OS
 
+![Pocket OS on the XTEINK S4: library, growth, focus and growth themes](docs/img/pocket-os-hero.png)
+
 **A little more out of your XTEINK S4.**
 A reading-first experience, with the flexibility of Android.
 
