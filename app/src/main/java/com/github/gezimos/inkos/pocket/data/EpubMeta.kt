@@ -44,9 +44,15 @@ object EpubMeta {
         } catch (_: Exception) {
             return EpubInfo(null, null, null, null)
         }
-        val opfPath = containerXml?.let { rootfile(it) } ?: texts.keys.firstOrNull() ?: return EpubInfo(null, null, null, null)
-        val opf = texts[opfPath] ?: texts.entries.firstOrNull { it.key.equals(opfPath, true) }?.value
-            ?: return EpubInfo(null, null, null, null)
+        // container.xml is the EPUB index, but some otherwise readable EPUBs contain
+        // malformed/non-standard XML or point to a missing OPF. Treat it as a hint,
+        // then fall back to an OPF entry discovered in the ZIP.
+        val declaredOpfPath = containerXml?.let { rootfile(it) }
+        val opfEntry = declaredOpfPath?.let { path ->
+            texts.entries.firstOrNull { it.key.equals(path, ignoreCase = true) }
+        } ?: texts.entries.firstOrNull()
+        val opfPath = opfEntry?.key ?: return EpubInfo(null, null, null, null)
+        val opf = opfEntry.value
         val parsed = parseOpf(opf)
         val coverHref = parsed.coverHref?.let { resolve(opfPath, it) }
         val coverFile = coverHref?.let { extractCover(ctx, uri, it, cacheKey) }
@@ -65,16 +71,21 @@ object EpubMeta {
         return buf.toString("UTF-8")
     }
 
+    /** A malformed container.xml must not prevent discovery of OPF files in the ZIP. */
     private fun rootfile(xml: String): String? {
-        val p = Xml.newPullParser()
-        p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
-        p.setInput(xml.reader())
-        while (p.next() != XmlPullParser.END_DOCUMENT) {
-            if (p.eventType == XmlPullParser.START_TAG && local(p.name) == "rootfile") {
-                return p.getAttributeValue(null, "full-path")
+        return try {
+            val p = Xml.newPullParser()
+            p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+            p.setInput(xml.removePrefix("\uFEFF").reader())
+            while (p.next() != XmlPullParser.END_DOCUMENT) {
+                if (p.eventType == XmlPullParser.START_TAG && local(p.name) == "rootfile") {
+                    return p.getAttributeValue(null, "full-path")
+                }
             }
+            null
+        } catch (_: Exception) {
+            null
         }
-        return null
     }
 
     private data class Opf(val title: String?, val author: String?, val series: String?, val coverHref: String?)
