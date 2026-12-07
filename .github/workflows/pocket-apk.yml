@@ -1,13 +1,30 @@
 name: Pocket OS APK
 
 # Repeatable APK build for sideloading on the XTEINK S4.
-# Every push to main (or a manual run) builds a signed release APK and publishes it
-# as a pre-release named "Pocket OS build N", plus a workflow artifact.
+# Android/app/build inputs trigger a signed APK build and pre-release.
+# Documentation-only and other non-build changes do not create redundant APK releases.
+# Manual runs remain available through workflow_dispatch.
 # Signing uses one fixed key from repository secrets so each new APK installs as an update.
 
 on:
   push:
     branches: [main]
+    paths:
+      # Android application source, resources, manifests and module build configuration.
+      - 'app/**'
+      # Root and shared Gradle build configuration.
+      - 'build.gradle'
+      - 'build.gradle.kts'
+      - 'settings.gradle'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradlew.bat'
+      # World asset preparation is part of the APK build.
+      - 'tools/world/**'
+      # Changes to this workflow should be validated by producing a new build.
+      - '.github/workflows/pocket-apk.yml'
   workflow_dispatch:
 
 permissions:
