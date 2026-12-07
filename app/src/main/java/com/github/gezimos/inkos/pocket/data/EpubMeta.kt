@@ -72,18 +72,20 @@ object EpubMeta {
     }
 
     /** A malformed container.xml must not prevent discovery of OPF files in the ZIP. */
-    private fun rootfile(xml: String): String? = try {
-        val p = Xml.newPullParser()
-        p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
-        p.setInput(xml.removePrefix("\uFEFF").reader())
-        while (p.next() != XmlPullParser.END_DOCUMENT) {
-            if (p.eventType == XmlPullParser.START_TAG && local(p.name) == "rootfile") {
-                return p.getAttributeValue(null, "full-path")
+    private fun rootfile(xml: String): String? {
+        return try {
+            val p = Xml.newPullParser()
+            p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+            p.setInput(xml.removePrefix("\uFEFF").reader())
+            while (p.next() != XmlPullParser.END_DOCUMENT) {
+                if (p.eventType == XmlPullParser.START_TAG && local(p.name) == "rootfile") {
+                    return p.getAttributeValue(null, "full-path")
+                }
             }
+            null
+        } catch (_: Exception) {
+            null
         }
-        null
-    } catch (_: Exception) {
-        null
     }
 
     private data class Opf(val title: String?, val author: String?, val series: String?, val coverHref: String?)
