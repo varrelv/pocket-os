@@ -99,6 +99,10 @@ This is a **beta**. It is not labelled stable.
 
 Please report what you find (see below).
 
+## Support the project
+
+If Pocket OS is useful to you, you can support its development on [Ko-fi](https://ko-fi.com/varrelvendira).
+
 ## Contributing and bug reports
 
 Open an issue at [github.com/varrelv/pocket-os/issues](https://github.com/varrelv/pocket-os/issues). Please include your S4 software version, what you did, and what you expected. Pull requests are welcome.
