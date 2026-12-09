@@ -21,6 +21,8 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -32,6 +34,7 @@ import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import com.github.gezimos.inkos.pocket.koreader.KoLog
@@ -65,6 +68,19 @@ class ReaderActivity : Activity() {
         private const val HOST = "https://book.pocket/"
         private const val MIN_SEC = 5L    // KOReader statistics defaults: shorter page views are not counted
         private const val MAX_SEC = 120L  // … and longer ones are capped
+        const val FONT_MIN = 10
+        const val FONT_MAX = 40
+        const val ZONE_TOP = 0.12
+        const val ZONE_BOTTOM = 0.88
+        const val ZONE_CORNER = 0.2
+        const val ZONE_LEFT = 0.33
+        val TOP_CYCLE = listOf("chapter,clock,battery" to "Chapter, clock, battery", "title,clock,battery" to "Book title, clock, battery",
+            "chapter,percent" to "Chapter and progress", "clock,battery" to "Clock and battery")
+        val BOTTOM_CYCLE = listOf("page,percent" to "Page in chapter", "globalpage,percent" to "Page in book",
+            "timeleft,percent" to "Time left in chapter", "bookleft,percent" to "Time left in book", "percent,clock" to "Progress and clock")
+        val TOP_ITEMS = listOf("title" to "Title", "chapter" to "Chapter", "clock" to "Clock", "battery" to "Battery", "percent" to "Progress")
+        val BOTTOM_ITEMS = listOf("page" to "Page", "globalpage" to "Book page", "percent" to "Progress", "timeleft" to "Chapter time",
+            "bookleft" to "Book time", "clock" to "Clock", "battery" to "Battery")
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -77,7 +93,12 @@ class ReaderActivity : Activity() {
     private lateinit var bottomLeft: TextView
     private lateinit var bottomRight: TextView
     private lateinit var bookmarkMark: TextView
+    private lateinit var topBarView: View
+    private lateinit var bottomBarView: View
+    private lateinit var zoomBadge: TextView
     private var menu: View? = null
+    private var aaPanel: View? = null
+    private var tour: View? = null
     private var sheet: ReaderUi.Sheet? = null
 
     private var doc: BookDoc? = null
@@ -125,6 +146,7 @@ class ReaderActivity : Activity() {
                     if (isFinishing) { d.close(); return@post }
                     doc = d; book = b
                     settings = ReaderSettings.forBook(this, md5)
+                    perBook = ReaderSettings.hasBookOverride(this, md5)
                     applyOrientation()
                     annotations = ann.toMutableList()
                     start.note?.let { Toast.makeText(this, it, Toast.LENGTH_SHORT).show() }
@@ -182,6 +204,13 @@ class ReaderActivity : Activity() {
         }
         val (top, tv) = bar(); topLeft = tv.first; topRight = tv.second
         val (bottom, bv) = bar(); bottomLeft = bv.first; bottomRight = bv.second
+        topBarView = top; bottomBarView = bottom
+        // Tap a bar to switch what it shows (Kindle-style); hold it to customise or hide it.
+        top.isClickable = true; bottom.isClickable = true
+        top.setOnClickListener { cycleBar(true) }
+        bottom.setOnClickListener { cycleBar(false) }
+        top.setOnLongClickListener { showAa("display"); true }
+        bottom.setOnLongClickListener { showAa("display"); true }
         web = PageView(this)
         web.setBackgroundColor(Color.WHITE)
         web.isVerticalScrollBarEnabled = false; web.isHorizontalScrollBarEnabled = false
@@ -197,7 +226,20 @@ class ReaderActivity : Activity() {
         web.addJavascriptInterface(Bridge(), "PocketBridge")
         web.webViewClient = Client()
         // Swipes must not scroll the column strip: only programmatic page changes move it.
-        web.setOnTouchListener { _, e -> e.actionMasked == android.view.MotionEvent.ACTION_MOVE && !web.selecting }
+        // Two fingers = pinch to resize text; the WebView gets a cancel so no tap or word selection fires.
+        val scaler = ScaleGestureDetector(this, PinchListener())
+        web.setOnTouchListener { _, e ->
+            val pinchOn = this::settings.isInitialized && settings.pinchZoom && doc != null
+            if (pinchOn) scaler.onTouchEvent(e)
+            if (pinchOn && e.actionMasked == MotionEvent.ACTION_POINTER_DOWN && !pinching) {
+                pinching = true
+                val c = MotionEvent.obtain(e); c.action = MotionEvent.ACTION_CANCEL; web.onTouchEvent(c); c.recycle()
+            }
+            if (pinching) {
+                if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) pinching = false
+                true
+            } else e.actionMasked == MotionEvent.ACTION_MOVE && !web.selecting
+        }
         col.addView(top)
         col.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         col.addView(bottom)
@@ -205,7 +247,64 @@ class ReaderActivity : Activity() {
         bookmarkMark = ReaderUi.text(this, "▼", 14f, true).apply { visibility = View.GONE }
         root.addView(bookmarkMark, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
             rightMargin = ReaderUi.dp(this@ReaderActivity, 4) })
+        zoomBadge = ReaderUi.text(this, "", 22f, true, ReaderUi.PAPER).apply {
+            visibility = View.GONE; gravity = Gravity.CENTER
+            background = ReaderUi.outline(this@ReaderActivity, true)
+            setPadding(ReaderUi.dp(context, 22), ReaderUi.dp(context, 14), ReaderUi.dp(context, 22), ReaderUi.dp(context, 14))
+        }
+        root.addView(zoomBadge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         setContentView(root)
+        hideSystemBars()
+    }
+
+    /** Full-screen reading: Android's status and navigation bars are hidden; a swipe from the edge shows them briefly. */
+    @Suppress("DEPRECATION")
+    private fun hideSystemBars() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let {
+                it.hide(android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.navigationBars())
+                it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    // ------------------------------------------------------------------ pinch to resize text
+
+    private var pinching = false
+    private var pinchBase = 0
+    private var pinchScale = 1f
+    private var pinchTarget = 0
+
+    private inner class PinchListener : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScaleBegin(d: ScaleGestureDetector): Boolean {
+            if (doc == null) return false
+            hideMenu(); closeAa()
+            pinchBase = settings.fontSize; pinchScale = 1f; pinchTarget = pinchBase
+            zoomBadge.text = "Text size  $pinchBase"; zoomBadge.visibility = View.VISIBLE
+            return true
+        }
+        override fun onScale(d: ScaleGestureDetector): Boolean {
+            pinchScale *= d.scaleFactor
+            val t = Math.round(pinchBase * pinchScale).coerceIn(FONT_MIN, FONT_MAX)
+            // E-Ink: only redraw the badge when the number actually changes.
+            if (t != pinchTarget) { pinchTarget = t; zoomBadge.text = "Text size  $t" }
+            return true
+        }
+        override fun onScaleEnd(d: ScaleGestureDetector) {
+            zoomBadge.visibility = View.GONE
+            if (pinchTarget != settings.fontSize) change { it.copy(fontSize = pinchTarget) }
+        }
     }
 
     /** WebView whose text-selection toolbar is Pocket's own: Highlight, Note, Look up, Copy. */
@@ -337,6 +436,7 @@ class ReaderActivity : Activity() {
             pendingStart = null
             viewStart = now(); viewPage = globalPage()
             refreshBookmarkPages()
+            showTourIfFirstTime()
         }
 
         @JavascriptInterface fun onPage(json: String) = main.post {
@@ -359,7 +459,9 @@ class ReaderActivity : Activity() {
         }
 
         @JavascriptInterface fun onTap(fx: Double, fy: Double, x: Double, y: Double) = main.post {
+            if (tour != null) return@post
             if (menu != null) { hideMenu(); return@post }
+            if (aaPanel != null) { closeAa(); return@post }
             web.evaluateJavascript("Pocket.annotationAt($x,$y)") { r ->
                 val i = r?.toIntOrNull() ?: -1
                 val visible = annotations.filter { it["pos0"] != null }
@@ -370,15 +472,35 @@ class ReaderActivity : Activity() {
         @JavascriptInterface fun onLink(href: String, note: String, isNoteref: Boolean) = main.post { link(href, note, isNoteref) }
     }
 
+    /**
+     * Tap map (see the first-run guide): top band = menu, top-right corner = bookmark, bottom band = text settings (Aa),
+     * the rest turns pages: left third back, right two thirds forward (or top/bottom, or any tap).
+     */
     private fun tapZone(fx: Double, fy: Double) {
-        val centre = fx in 0.3..0.7 && fy in 0.25..0.75
-        when {
-            centre -> showMenu()
-            settings.tapZones == "all" -> next()
-            settings.tapZones == "tb" -> if (fy < 0.33) prev() else next()
-            fx < 0.33 -> prev()
-            else -> next()
+        when (zoneAt(fx, fy)) {
+            "bookmark" -> toggleBookmark()
+            "menu" -> showMenu()
+            "aa" -> showAa(null)
+            "prev" -> if (settings.touchPaging) prev() else pagingOffHint()
+            else -> if (settings.touchPaging) next() else pagingOffHint()
         }
+    }
+
+    private fun zoneAt(fx: Double, fy: Double): String = when {
+        fy < ZONE_TOP && fx > 1 - ZONE_CORNER -> "bookmark"
+        fy < ZONE_TOP -> "menu"
+        fy > ZONE_BOTTOM -> "aa"
+        settings.tapZones == "all" -> "next"
+        settings.tapZones == "tb" -> if (fy < 0.45) "prev" else "next"
+        fx < ZONE_LEFT -> "prev"
+        else -> "next"
+    }
+
+    private var pagingHintShown = false
+    private fun pagingOffHint() {
+        if (pagingHintShown) return
+        pagingHintShown = true
+        Toast.makeText(this, "Tap-to-turn is off. Use the page keys, or turn it on in Aa › Display.", Toast.LENGTH_LONG).show()
     }
 
     private fun next() = web.evaluateJavascript("Pocket.next()", null)
@@ -430,12 +552,12 @@ class ReaderActivity : Activity() {
             "page" -> "${page + 1} / $pages"
             "percent" -> "${(bookPercent() * 100).toInt()}%"
             "globalpage" -> "${globalPage()} / $estTotal"
-            "timeleft" -> secondsPerPage()?.let { "${fmtLeft(it * (pages - page - 1).coerceAtLeast(0))} left in chapter" }
-            "bookleft" -> secondsPerPage()?.let { "${fmtLeft(it * (estTotal - globalPage()).coerceAtLeast(0))} left in book" }
+            "timeleft" -> secondsPerPage()?.let { "${fmtLeft(it * (pages - page - 1).coerceAtLeast(0))} left in chapter" } ?: "Learning your pace…"
+            "bookleft" -> secondsPerPage()?.let { "${fmtLeft(it * (estTotal - globalPage()).coerceAtLeast(0))} left in book" } ?: "Learning your pace…"
             else -> null
         }
-        val topItems = settings.topBar.split(',').filter { it.isNotBlank() && it != "none" }
-        val botItems = settings.bottomBar.split(',').filter { it.isNotBlank() && it != "none" }
+        val topItems = if (settings.topBarOn) settings.topBar.split(',').filter { it.isNotBlank() && it != "none" } else emptyList()
+        val botItems = if (settings.bottomBarOn) settings.bottomBar.split(',').filter { it.isNotBlank() && it != "none" } else emptyList()
         topLeft.text = topItems.firstOrNull()?.let(::item) ?: ""
         topRight.text = topItems.drop(1).mapNotNull(::item).joinToString("  ·  ")
         bottomLeft.text = botItems.firstOrNull()?.let(::item) ?: ""
@@ -445,6 +567,17 @@ class ReaderActivity : Activity() {
         listOf(topLeft, topRight, bottomLeft, bottomRight).forEach { it.textSize = settings.statusSize.toFloat() }
         bookmarkMark.visibility = if (page in bookmarkPages) View.VISIBLE else View.GONE
         if (d.spine.isEmpty()) return
+    }
+
+    /** One tap on a bar: next preset (Kindle's tap-to-cycle reading progress). */
+    private fun cycleBar(top: Boolean) {
+        if (doc == null) return
+        val cycle = if (top) TOP_CYCLE else BOTTOM_CYCLE
+        val cur = if (top) settings.topBar else settings.bottomBar
+        val nextIdx = (cycle.indexOfFirst { it.first == cur } + 1) % cycle.size
+        val (v, name) = cycle[nextIdx]
+        change { if (top) it.copy(topBar = v) else it.copy(bottomBar = v) }
+        Toast.makeText(this, "${if (top) "Top" else "Bottom"} bar: $name. Hold to customise.", Toast.LENGTH_SHORT).show()
     }
 
     private fun chapterTitle(): String {
@@ -485,7 +618,7 @@ class ReaderActivity : Activity() {
             KeyEvent.KEYCODE_VOLUME_UP -> if (this::settings.isInitialized && settings.volumeKeys) -1 else 0
             else -> 0
         }
-        if (dir != 0 && doc != null && sheet == null) {
+        if (dir != 0 && doc != null && sheet == null && tour == null) {
             if (e.action == KeyEvent.ACTION_DOWN) {
                 if (e.repeatCount == 0) { keyDownAt = e.eventTime; longFired = false }
                 else if (!longFired && settings.longPressChapter && e.eventTime - keyDownAt > 650) {
@@ -502,7 +635,9 @@ class ReaderActivity : Activity() {
         }
         if (e.keyCode == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP) {
             when {
+                tour != null -> {}
                 sheet != null -> closeSheet()
+                aaPanel != null -> closeAa()
                 menu != null -> hideMenu()
                 linkReturn != null -> { val (s, x) = linkReturn!!; linkReturn = null; load(s, if (x != null) JSONObject().put("xp", x) else JSONObject()) }
                 else -> finish()
@@ -678,32 +813,88 @@ class ReaderActivity : Activity() {
 
     // ------------------------------------------------------------------ menu
 
+    // ------------------------------------------------------------------ menu (Kindle-style: toolbar on top, position at the bottom)
+
     private fun showMenu() {
         if (doc == null || menu != null) return
-        val c = ReaderUi.column(this, 10).apply { setBackgroundColor(Color.WHITE); isClickable = true }
-        c.addView(ReaderUi.text(this, book.title, 17f, true).apply { maxLines = 2 })
-        c.addView(ReaderUi.text(this, "${chapterTitle()}  ·  ${(bookPercent() * 100).toInt()}%", 13f, color = ReaderUi.MUTED).apply { setPadding(0, ReaderUi.dp(context, 4), 0, ReaderUi.dp(context, 8)); maxLines = 1 })
-        c.addView(ReaderUi.row(this,
-            ReaderUi.button(this, "Contents") { hideMenu(); showToc() },
-            ReaderUi.button(this, "Go to") { hideMenu(); showGoTo() },
-            ReaderUi.button(this, "Bookmarks") { hideMenu(); showAnnotations() }))
-        val hasBm = page in bookmarkPages
-        c.addView(ReaderUi.row(this,
-            ReaderUi.button(this, if (hasBm) "Remove bookmark" else "Add bookmark") { hideMenu(); toggleBookmark() },
-            ReaderUi.button(this, "Find") { hideMenu(); showFind() },
-            ReaderUi.button(this, "Look up") { hideMenu(); showLookupInput() }).withTopMargin())
-        c.addView(ReaderUi.row(this,
-            ReaderUi.button(this, "Font") { hideMenu(); showFontSettings() },
-            ReaderUi.button(this, "Layout") { hideMenu(); showLayoutSettings() },
-            ReaderUi.button(this, "Aids") { hideMenu(); showAidSettings() }).withTopMargin())
-        c.addView(ReaderUi.row(this,
-            ReaderUi.button(this, "Sync") { hideMenu(); syncNow() },
-            ReaderUi.button(this, "Finished") { hideMenu(); endOfBook() },
-            ReaderUi.button(this, "Close book") { finish() }).withTopMargin())
-        menu = c
-        root.addView(c, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
-        val line = View(this).apply { setBackgroundColor(Color.BLACK); tag = "menuLine" }
-        c.addView(line, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+        closeAa()
+        val d = doc!!
+        val dp = { v: Int -> ReaderUi.dp(this, v) }
+        val overlay = FrameLayout(this).apply { isClickable = true; setOnClickListener { hideMenu() } }
+
+        // Top: toolbar
+        val top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.WHITE); isClickable = true }
+        val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(2)) }
+        tools.addView(ReaderUi.iconButton(this, "back", "Close") { finish() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        tools.addView(View(this), LinearLayout.LayoutParams(0, 1, 0.4f))
+        val marked = page in bookmarkPages
+        for ((ic, cap, act) in listOf<Triple<String, String, () -> Unit>>(
+            Triple("toc", "Contents") { hideMenu(); showToc() },
+            Triple("search", "Search") { hideMenu(); showFind() },
+            Triple("aa", "Aa") { hideMenu(); showAa(null) },
+            Triple(if (marked) "bookmark_on" else "bookmark", "Bookmark") { hideMenu(); toggleBookmark() },
+            Triple("more", "More") { hideMenu(); showMore() })) {
+            tools.addView(ReaderUi.iconButton(this, ic, cap, onClick = act), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        top.addView(tools)
+        top.addView(ReaderUi.text(this, book.title, 15f, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(14), dp(4), dp(14), dp(8)) })
+        top.addView(View(this).apply { setBackgroundColor(Color.BLACK) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+        overlay.addView(top, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+
+        // Bottom: where you are + a position slider + chapter jumps
+        val bottom = ReaderUi.column(this, 12).apply { setBackgroundColor(Color.WHITE); isClickable = true }
+        bottom.addView(View(this).apply { setBackgroundColor(Color.BLACK) }, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+        bottom.addView(ReaderUi.text(this, chapterTitle(), 14f, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(8), 0, 0) })
+        val where = ReaderUi.text(this, "Page ${page + 1} of $pages in chapter  ·  ${(bookPercent() * 100).toInt()}% of book", 13f, color = ReaderUi.MUTED).apply { setPadding(0, dp(4), 0, dp(4)) }
+        bottom.addView(where)
+        val bar = SeekBar(this).apply {
+            max = 1000; progress = (bookPercent() * 1000).toInt()
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.BLACK)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0xFF999999.toInt())
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, v: Int, fromUser: Boolean) { if (fromUser) where.text = "Go to ${v / 10}% of book  ·  release to jump" }
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) { hideMenu(); linkReturn = spine to xp; openAt(null, sb.progress / 1000.0) }
+            })
+        }
+        bottom.addView(bar)
+        bottom.addView(ReaderUi.row(this,
+            ReaderUi.iconButton(this, "prev_ch", "Chapter") { hideMenu(); load((if (page > 0) spine else spine - 1).coerceAtLeast(0), JSONObject().put("fraction", 0)) },
+            ReaderUi.iconButton(this, "goto", "Go to") { hideMenu(); showGoTo() },
+            ReaderUi.iconButton(this, "notes", "Notes") { hideMenu(); showAnnotations() },
+            ReaderUi.iconButton(this, "next_ch", "Chapter") { hideMenu(); if (spine < d.spine.size - 1) load(spine + 1, JSONObject().put("fraction", 0)) else endOfBook() }))
+        overlay.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+
+        menu = overlay
+        root.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    private fun showMore() {
+        val s = ReaderUi.Sheet(this, "More") { closeSheet() }
+        fun item(ic: String, main: String, sub: String?, act: () -> Unit) {
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            r.addView(android.widget.ImageView(this).apply { setImageDrawable(ReaderUi.icon(this@ReaderActivity, ic)) },
+                LinearLayout.LayoutParams(ReaderUi.dp(this, 24), ReaderUi.dp(this, 24)).apply { rightMargin = ReaderUi.dp(this@ReaderActivity, 12) })
+            r.addView(ReaderUi.listItem(this, main, sub, onClick = act), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            r.isClickable = true; r.setOnClickListener { act() }
+            s.body.addView(r)
+        }
+        item("goto", "Go to page or percent", null) { closeSheet(); showGoTo() }
+        item("notes", "Notes and highlights", "${annotations.size} in this book") { closeSheet(); showAnnotations() }
+        item("lookup", "Look up a word", "Offline dictionaries and history") { closeSheet(); showLookupInput() }
+        item("settings", if (settings.touchPaging) "Turn off tap-to-turn" else "Turn on tap-to-turn",
+            if (settings.touchPaging) "Only the page keys will turn pages" else "Taps on the page turn pages again") {
+            change { it.copy(touchPaging = !it.touchPaging) }; closeSheet()
+            Toast.makeText(this, if (settings.touchPaging) "Tap-to-turn is on." else "Tap-to-turn is off. Menu taps still work.", Toast.LENGTH_SHORT).show()
+        }
+        item("sync", "Sync with KOReader now", "Position, highlights and reading time") { closeSheet(); syncNow() }
+        item("done", "Mark as finished", null) { closeSheet(); endOfBook() }
+        item("help", "Reader guide", "How everything works") { closeSheet(); showGuide() }
+        item("tab_display", "Show the tap guide again", null) { closeSheet(); showTour() }
+        item("settings", "Reader and sync settings", "KOReader, KOSync, dictionaries") { closeSheet(); startActivity(Intent(this, ReaderSettingsActivity::class.java)) }
+        showSheet(s)
     }
 
     private fun hideMenu() { menu?.let { root.removeView(it) }; menu = null }
@@ -848,84 +1039,210 @@ class ReaderActivity : Activity() {
         KoreaderSync.flushBook(this, book, estTotal) { m -> main.post { Toast.makeText(this, m, Toast.LENGTH_LONG).show() } }
     }
 
-    // ------------------------------------------------------------------ settings sheets
+    // ------------------------------------------------------------------ "Aa": one settings panel, page stays visible above it
 
     private var perBook = false
+    private var aaTab = "font"
 
     private fun change(f: (ReaderSettings) -> ReaderSettings) {
         settings = f(settings)
-        if (perBook) ReaderSettings.saveForBook(this, book.md5, settings) else {
-            // Global change: keep the book's own overrides, refresh the rest.
-            val g = f(ReaderSettings.global(this)); ReaderSettings.saveGlobal(this, g)
-            if (ReaderSettings.hasBookOverride(this, book.md5)) ReaderSettings.saveForBook(this, book.md5, settings)
+        if (perBook) {
+            ReaderSettings.saveForBook(this, book.md5, settings)
+            ReaderSettings.saveGlobal(this, settings.globalsInto(ReaderSettings.global(this)))
+        } else {
+            ReaderSettings.saveGlobal(this, settings)
         }
         val fonts = UserFonts.list(this).mapIndexed { i, ft -> ft.name to "${HOST}__font/$i" }
         web.evaluateJavascript("Pocket.relayout(${JSONObject.quote(settings.toJson(fonts, doc?.language))})", null)
         applyOrientation(); updateBars()
     }
 
-    private fun scopeRow(s: ReaderUi.Sheet) {
-        perBook = ReaderSettings.hasBookOverride(this, book.md5)
-        s.body.addView(ReaderUi.choice(this, "Apply to", listOf("all" to "All books", "book" to "This book"), { if (perBook) "book" else "all" }) {
-            perBook = it == "book"
-            if (perBook) ReaderSettings.saveForBook(this, book.md5, settings)
-            else { ReaderSettings.clearBook(this, book.md5); settings = ReaderSettings.global(this); change { x -> x } }
-        })
+    private fun closeAa() { aaPanel?.let { root.removeView(it) }; aaPanel = null }
+
+    /** The text and display panel. [tab] null = last used. Covers the lower part of the screen so changes show live above. */
+    private fun showAa(tab: String?) {
+        if (doc == null) return
+        hideMenu(); closeSheet(); closeAa()
+        if (tab != null) aaTab = tab
+        val dp = { v: Int -> ReaderUi.dp(this, v) }
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.WHITE); isClickable = true }
+        panel.addView(View(this).apply { setBackgroundColor(Color.BLACK) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 2))
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(6), dp(8), dp(4)) }
+        for ((k, ic, cap) in listOf(Triple("font", "tab_font", "Font"), Triple("layout", "tab_layout", "Layout"),
+                Triple("aids", "tab_aids", "Aids"), Triple("display", "tab_display", "Display"))) {
+            tabs.addView(ReaderUi.iconButton(this, ic, cap, k == aaTab) { aaTab = k; showAa(k) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(4) })
+        }
+        tabs.addView(ReaderUi.button(this, "Done") { closeAa() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(4) })
+        panel.addView(tabs)
+        val body = ReaderUi.column(this, 14).apply { setPadding(dp(14), dp(4), dp(14), dp(14)) }
+        if (aaTab != "display") {
+            body.addView(ReaderUi.choice(this, "Apply to", listOf("all" to "All books", "book" to "Only this book"), { if (perBook) "book" else "all" }) {
+                perBook = it == "book"
+                if (perBook) ReaderSettings.saveForBook(this, book.md5, settings)
+                else { ReaderSettings.clearBook(this, book.md5); settings = ReaderSettings.global(this); change { x -> x } }
+            })
+        }
+        when (aaTab) {
+            "font" -> fontTab(body)
+            "layout" -> layoutTab(body)
+            "aids" -> aidsTab(body)
+            else -> displayTab(body)
+        }
+        panel.addView(android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = true; addView(body) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        aaPanel = panel
+        val h = (root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels) * 58 / 100
+        root.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h, Gravity.BOTTOM))
     }
 
-    private fun showFontSettings() {
-        val s = ReaderUi.Sheet(this, "Font") { closeSheet() }
-        scopeRow(s)
-        val fonts = listOf("book" to "Book", "serif" to "Serif", "sans-serif" to "Sans", "monospace" to "Mono") + UserFonts.list(this).map { it.name to it.name }
-        s.body.addView(ReaderUi.label(this, "Font family"))
-        for ((k, lbl) in fonts) s.body.addView(ReaderUi.listItem(this, lbl + if (settings.fontFamily == k) "  ✓" else "", null, onClick = { change { it.copy(fontFamily = k) }; closeSheet(); showFontSettings() }))
-        if (UserFonts.list(this).isEmpty()) s.body.addView(ReaderUi.text(this, "Add your own TTF/OTF fonts to a “Fonts” folder on storage.", 13f, color = ReaderUi.MUTED))
-        s.body.addView(ReaderUi.label(this, "Size and weight"))
-        s.body.addView(ReaderUi.stepper(this, "Font size", { "${settings.fontSize}" }, { change { it.copy(fontSize = (it.fontSize - 1).coerceAtLeast(10)) } }, { change { it.copy(fontSize = (it.fontSize + 1).coerceAtMost(40)) } }))
-        s.body.addView(ReaderUi.choice(this, "Weight", listOf("normal" to "Regular", "medium" to "Medium", "bold" to "Bold"), { settings.weight }) { v -> change { it.copy(weight = v) } })
-        s.body.addView(ReaderUi.choice(this, "Text darkness", listOf("normal" to "Normal", "dark" to "Dark", "darker" to "Darker"), { settings.darkness }) { v -> change { it.copy(darkness = v) } })
-        s.body.addView(ReaderUi.stepper(this, "Word spacing", { "${settings.wordSpacing}" }, { change { it.copy(wordSpacing = (it.wordSpacing - 1).coerceAtLeast(-4)) } }, { change { it.copy(wordSpacing = (it.wordSpacing + 1).coerceAtMost(4)) } }))
-        s.body.addView(ReaderUi.stepper(this, "Character spacing", { "${settings.letterSpacing}" }, { change { it.copy(letterSpacing = (it.letterSpacing - 1).coerceAtLeast(-5)) } }, { change { it.copy(letterSpacing = (it.letterSpacing + 1).coerceAtMost(5)) } }))
-        showSheet(s)
+    private val STYLES = listOf(
+        "compact" to "Compact", "standard" to "Standard", "large" to "Large", "easy" to "Easy read")
+
+    private fun styleOf(s: ReaderSettings): String = when {
+        s.fontSize == 15 && s.lineHeight == "1.3" && s.margin == 10 -> "compact"
+        s.fontSize == 17 && s.lineHeight == "1.45" && s.margin == 18 && s.weight == "normal" -> "standard"
+        s.fontSize == 21 && s.lineHeight == "1.6" && s.margin == 18 -> "large"
+        s.fontSize == 22 && s.lineHeight == "1.8" && s.weight == "medium" -> "easy"
+        else -> ""
     }
 
-    private fun showLayoutSettings() {
-        val s = ReaderUi.Sheet(this, "Layout") { closeSheet() }
-        scopeRow(s)
-        val lhs = listOf("book", "1.2", "1.3", "1.45", "1.6", "1.8", "2.0")
-        s.body.addView(ReaderUi.stepper(this, "Line spacing", { if (settings.lineHeight == "book") "Book" else settings.lineHeight },
-            { change { it.copy(lineHeight = lhs[(lhs.indexOf(it.lineHeight).coerceAtLeast(0) - 1).coerceAtLeast(0)]) } },
-            { change { it.copy(lineHeight = lhs[(lhs.indexOf(it.lineHeight) + 1).coerceAtMost(lhs.size - 1)]) } }))
-        s.body.addView(ReaderUi.choice(this, "Paragraph spacing", listOf("book" to "Book", "0" to "None", "0.5" to "Small", "1" to "Large"), { settings.paraSpacing }) { v -> change { it.copy(paraSpacing = v) } })
-        s.body.addView(ReaderUi.stepper(this, "Side margins", { "${settings.margin}" }, { change { it.copy(margin = (it.margin - 2).coerceAtLeast(0)) } }, { change { it.copy(margin = (it.margin + 2).coerceAtMost(60)) } }))
-        s.body.addView(ReaderUi.stepper(this, "Top/bottom margins", { "${settings.marginTop}" }, { change { it.copy(marginTop = (it.marginTop - 2).coerceAtLeast(0)) } }, { change { it.copy(marginTop = (it.marginTop + 2).coerceAtMost(60)) } }))
-        s.body.addView(ReaderUi.choice(this, "Alignment", listOf("book" to "Book", "left" to "Left", "justify" to "Justify"), { settings.align }) { v -> change { it.copy(align = v) } })
-        s.body.addView(ReaderUi.toggle(this, "Force paragraph indents", { settings.indent }) { v -> change { it.copy(indent = v) } })
-        s.body.addView(ReaderUi.toggle(this, "Hyphenation", { settings.hyphenate }) { v -> change { it.copy(hyphenate = v) } })
-        s.body.addView(ReaderUi.toggle(this, "Publisher colours and backgrounds", { settings.publisher }) { v -> change { it.copy(publisher = v) } })
-        s.body.addView(ReaderUi.choice(this, "Images", listOf("gray" to "Gray", "bw" to "B&W", "placeholder" to "Alt text", "hide" to "Hide"), { settings.images }) { v -> change { it.copy(images = v) } })
-        s.body.addView(ReaderUi.choice(this, "Theme", listOf("light" to "Light", "dark" to "Dark"), { settings.theme }) { v -> change { it.copy(theme = v) } })
-        s.body.addView(ReaderUi.choice(this, "Orientation", listOf("portrait" to "Portrait", "landscape" to "Landscape", "reverse" to "Upside down"), { settings.orientation }) { v -> change { it.copy(orientation = v) } })
-        s.body.addView(ReaderUi.label(this, "Status bars (all books)"))
-        s.body.addView(ReaderUi.choice(this, "Top", listOf("chapter,clock" to "Chapter", "title,clock,battery" to "Title", "none" to "Off"), { settings.topBar }) { v -> change { it.copy(topBar = v) } })
-        s.body.addView(ReaderUi.choice(this, "Bottom", listOf("page,percent,timeleft" to "Pages", "globalpage,bookleft" to "Book", "percent" to "%", "none" to "Off"), { settings.bottomBar }) { v -> change { it.copy(bottomBar = v) } })
-        s.body.addView(ReaderUi.label(this, "Controls (all books)"))
-        s.body.addView(ReaderUi.choice(this, "Tap zones", listOf("lr" to "Left/right", "tb" to "Top/bottom", "all" to "Any tap"), { settings.tapZones }) { v -> change { it.copy(tapZones = v) } })
-        s.body.addView(ReaderUi.toggle(this, "Volume keys turn pages", { settings.volumeKeys }) { v -> change { it.copy(volumeKeys = v) } })
-        s.body.addView(ReaderUi.toggle(this, "Hold page key for next chapter", { settings.longPressChapter }) { v -> change { it.copy(longPressChapter = v) } })
-        s.body.addView(ReaderUi.choice(this, "Holding a word", listOf("menu" to "Menu", "lookup" to "Look up", "highlight" to "Highlight"), { settings.holdAction }) { v -> change { it.copy(holdAction = v) } })
-        s.body.addView(ReaderUi.choice(this, "Full refresh", listOf("0" to "Never", "5" to "5 pages", "10" to "10 pages", "20" to "20"), { settings.fullRefreshEvery.toString() }) { v -> change { it.copy(fullRefreshEvery = v.toInt()) } })
-        showSheet(s)
+    private fun applyStyle(k: String) = change {
+        when (k) {
+            "compact" -> it.copy(fontSize = 15, lineHeight = "1.3", margin = 10, marginTop = 6, weight = "normal", letterSpacing = 0, wordSpacing = 0)
+            "large" -> it.copy(fontSize = 21, lineHeight = "1.6", margin = 18, marginTop = 10, weight = "normal", letterSpacing = 0, wordSpacing = 0)
+            "easy" -> it.copy(fontSize = 22, lineHeight = "1.8", margin = 18, marginTop = 10, weight = "medium", darkness = "darker", letterSpacing = 1, wordSpacing = 1, align = "left")
+            else -> it.copy(fontSize = 17, lineHeight = "1.45", margin = 18, marginTop = 10, weight = "normal", letterSpacing = 0, wordSpacing = 0)
+        }
     }
 
-    private fun showAidSettings() {
-        val s = ReaderUi.Sheet(this, "Reading aids") { closeSheet() }
-        scopeRow(s)
-        s.body.addView(ReaderUi.toggle(this, "Focus Reading (bold the start of each word)", { settings.focus }) { v -> change { it.copy(focus = v) } })
-        s.body.addView(ReaderUi.choice(this, "Bionic Reading fixation", listOf("0.0" to "Off", "0.3" to "Light", "0.45" to "Medium", "0.6" to "Strong"), { settings.bionic.toString() }) { v -> change { it.copy(bionic = v.toDouble()) } })
-        s.body.addView(ReaderUi.toggle(this, "Guide Dots between words", { settings.guideDots }) { v -> change { it.copy(guideDots = v) } })
-        s.body.addView(ReaderUi.choice(this, "Ruled lines", listOf("" to "Off", "light" to "Light", "medium" to "Medium", "dark" to "Dark"), { settings.ruled }) { v -> change { it.copy(ruled = v) } })
-        s.body.addView(ReaderUi.text(this, "Aids change only how the page is drawn. Your positions, highlights and KOReader data are unaffected.", 13f, color = ReaderUi.MUTED).withTopMargin())
+    private fun fontTab(b: LinearLayout) {
+        b.addView(ReaderUi.choice(this, "Quick styles", STYLES, { styleOf(settings) }) { applyStyle(it); showAa("font") })
+        // Size: big A− / A+ with the number between them; pinching the page does the same.
+        val size = ReaderUi.text(this, "${settings.fontSize}", 22f, true).apply { gravity = Gravity.CENTER }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = ReaderUi.outline(this@ReaderActivity) }
+        row.addView(ReaderUi.iconButton(this, "font_small", "Smaller") { change { it.copy(fontSize = (it.fontSize - 1).coerceAtLeast(FONT_MIN)) }; size.text = "${settings.fontSize}" },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(size, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(ReaderUi.iconButton(this, "font_large", "Larger") { change { it.copy(fontSize = (it.fontSize + 1).coerceAtMost(FONT_MAX)) }; size.text = "${settings.fontSize}" },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        b.addView(ReaderUi.text(this, "Text size", 14f, color = ReaderUi.MUTED).apply { setPadding(0, ReaderUi.dp(context, 8), 0, ReaderUi.dp(context, 4)) })
+        b.addView(row)
+        b.addView(ReaderUi.text(this, "Tip: pinch the page with two fingers to resize.", 12f, color = ReaderUi.MUTED).apply { setPadding(0, ReaderUi.dp(context, 4), 0, 0) })
+
+        // Typefaces shown in their own face.
+        b.addView(ReaderUi.text(this, "Typeface", 14f, color = ReaderUi.MUTED).apply { setPadding(0, ReaderUi.dp(context, 12), 0, ReaderUi.dp(context, 2)) })
+        val user = UserFonts.list(this)
+        val faces = listOf(Triple("book", "Book's own", android.graphics.Typeface.SERIF), Triple("serif", "Serif", android.graphics.Typeface.SERIF),
+            Triple("sans-serif", "Sans", android.graphics.Typeface.SANS_SERIF), Triple("monospace", "Mono", android.graphics.Typeface.MONOSPACE)) +
+            user.map { f -> Triple(f.name, f.name, try { android.graphics.Typeface.createFromFile(f.file) } catch (_: Throwable) { android.graphics.Typeface.SERIF }) }
+        faces.chunked(2).forEach { pair ->
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEachIndexed { i, (k, lbl, tf) ->
+                val on = settings.fontFamily == k
+                r.addView(ReaderUi.button(this, "Aa  $lbl", on) { change { it.copy(fontFamily = k) }; showAa("font") }.apply { typeface = tf; maxLines = 1 },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = ReaderUi.dp(this@ReaderActivity, 6); topMargin = ReaderUi.dp(this@ReaderActivity, 6) })
+            }
+            if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = ReaderUi.dp(this@ReaderActivity, 6) })
+            b.addView(r)
+        }
+        if (user.isEmpty()) b.addView(ReaderUi.text(this, "Add your own TTF or OTF files to a “Fonts” folder to see them here.", 12f, color = ReaderUi.MUTED).apply { setPadding(0, ReaderUi.dp(context, 6), 0, 0) })
+
+        b.addView(ReaderUi.choice(this, "Weight", listOf("normal" to "Regular", "medium" to "Medium", "bold" to "Bold"), { settings.weight }) { v -> change { it.copy(weight = v) } }.withTopMargin())
+        b.addView(ReaderUi.choice(this, "Contrast", listOf("normal" to "Normal", "dark" to "Dark", "darker" to "Darker"), { settings.darkness }) { v -> change { it.copy(darkness = v) } })
+        b.addView(ReaderUi.stepper(this, "Word spacing", { "${settings.wordSpacing}" }, { change { it.copy(wordSpacing = (it.wordSpacing - 1).coerceAtLeast(-4)) } }, { change { it.copy(wordSpacing = (it.wordSpacing + 1).coerceAtMost(4)) } }))
+        b.addView(ReaderUi.stepper(this, "Letter spacing", { "${settings.letterSpacing}" }, { change { it.copy(letterSpacing = (it.letterSpacing - 1).coerceAtLeast(-5)) } }, { change { it.copy(letterSpacing = (it.letterSpacing + 1).coerceAtMost(5)) } }))
+    }
+
+    private fun layoutTab(b: LinearLayout) {
+        b.addView(ReaderUi.iconChoice(this, "Line spacing", listOf(Triple("book", "lh_book", "Book"), Triple("1.2", "lh_tight", "Tight"),
+            Triple("1.45", "lh_normal", "Normal"), Triple("1.8", "lh_loose", "Loose"), Triple("2.0", "lh_xloose", "Extra")), { settings.lineHeight }) { v -> change { it.copy(lineHeight = v) } })
+        b.addView(ReaderUi.iconChoice(this, "Margins", listOf(Triple("narrow", "mg_narrow", "Narrow"), Triple("normal", "mg_normal", "Normal"), Triple("wide", "mg_wide", "Wide")),
+            { when { settings.margin <= 10 -> "narrow"; settings.margin <= 24 -> "normal"; else -> "wide" } }) { v ->
+            change { when (v) { "narrow" -> it.copy(margin = 8, marginTop = 6); "wide" -> it.copy(margin = 32, marginTop = 16); else -> it.copy(margin = 18, marginTop = 10) } } })
+        b.addView(ReaderUi.iconChoice(this, "Alignment", listOf(Triple("book", "align_book", "Book"), Triple("left", "align_left", "Left"), Triple("justify", "align_justify", "Justified")),
+            { settings.align }) { v -> change { it.copy(align = v) } })
+        b.addView(ReaderUi.iconChoice(this, "Page", listOf(Triple("light", "light", "Light"), Triple("dark", "dark", "Dark")), { settings.theme }) { v -> change { it.copy(theme = v) } })
+        b.addView(ReaderUi.iconChoice(this, "Orientation", listOf(Triple("portrait", "portrait", "Portrait"), Triple("landscape", "landscape", "Landscape"), Triple("reverse", "reverse", "Flipped")),
+            { settings.orientation }) { v -> change { it.copy(orientation = v) } })
+        b.addView(ReaderUi.choice(this, "Paragraph spacing", listOf("book" to "Book", "0" to "None", "0.5" to "Small", "1" to "Large"), { settings.paraSpacing }) { v -> change { it.copy(paraSpacing = v) } })
+        b.addView(ReaderUi.choice(this, "Images", listOf("gray" to "Gray", "bw" to "B&W", "placeholder" to "Text", "hide" to "Hide"), { settings.images }) { v -> change { it.copy(images = v) } })
+        b.addView(ReaderUi.toggle(this, "Hyphenation", { settings.hyphenate }) { v -> change { it.copy(hyphenate = v) } })
+        b.addView(ReaderUi.toggle(this, "Indent every paragraph", { settings.indent }) { v -> change { it.copy(indent = v) } })
+        b.addView(ReaderUi.toggle(this, "Publisher styles", { settings.publisher }) { v -> change { it.copy(publisher = v) } })
+        b.addView(ReaderUi.text(this, "Fine margins", 14f, color = ReaderUi.MUTED).apply { setPadding(0, ReaderUi.dp(context, 10), 0, 0) })
+        b.addView(ReaderUi.stepper(this, "Sides", { "${settings.margin}" }, { change { it.copy(margin = (it.margin - 2).coerceAtLeast(0)) } }, { change { it.copy(margin = (it.margin + 2).coerceAtMost(60)) } }))
+        b.addView(ReaderUi.stepper(this, "Top and bottom", { "${settings.marginTop}" }, { change { it.copy(marginTop = (it.marginTop - 2).coerceAtLeast(0)) } }, { change { it.copy(marginTop = (it.marginTop + 2).coerceAtMost(60)) } }))
+    }
+
+    private fun aidsTab(b: LinearLayout) {
+        b.addView(ReaderUi.toggle(this, "Focus Reading: bold the start of each word", { settings.focus }) { v -> change { it.copy(focus = v) } })
+        b.addView(ReaderUi.choice(this, "Bionic fixation", listOf("0.0" to "Off", "0.3" to "Light", "0.45" to "Medium", "0.6" to "Strong"), { settings.bionic.toString() }) { v -> change { it.copy(bionic = v.toDouble()) } })
+        b.addView(ReaderUi.toggle(this, "Guide Dots between words", { settings.guideDots }) { v -> change { it.copy(guideDots = v) } })
+        b.addView(ReaderUi.choice(this, "Ruled lines", listOf("" to "Off", "light" to "Light", "medium" to "Medium", "dark" to "Dark"), { settings.ruled }) { v -> change { it.copy(ruled = v) } })
+        b.addView(ReaderUi.text(this, "Aids only change how the page looks. Your place, highlights and KOReader data stay the same.", 12f, color = ReaderUi.MUTED).withTopMargin())
+    }
+
+    private fun displayTab(b: LinearLayout) {
+        b.addView(ReaderUi.text(this, "These apply to every book. Tip: tap a bar while reading to switch what it shows, hold it to come here.", 12f, color = ReaderUi.MUTED))
+        fun barBlock(top: Boolean) {
+            val name = if (top) "Top bar" else "Bottom bar"
+            b.addView(ReaderUi.label(this, name))
+            b.addView(ReaderUi.toggle(this, "Show the $name".lowercase().replaceFirstChar { it.uppercase() }, { if (top) settings.topBarOn else settings.bottomBarOn }) { v ->
+                change { if (top) it.copy(topBarOn = v) else it.copy(bottomBarOn = v) } })
+            val all = if (top) TOP_ITEMS else BOTTOM_ITEMS
+            b.addView(ReaderUi.text(this, "Shows (first item on the left)", 13f, color = ReaderUi.MUTED).apply { setPadding(0, ReaderUi.dp(context, 6), 0, 0) })
+            b.addView(ReaderUi.chips(this, all, { k -> (if (top) settings.topBar else settings.bottomBar).split(',').contains(k) }) { k ->
+                val cur = (if (top) settings.topBar else settings.bottomBar).split(',').filter { it.isNotBlank() }.toMutableSet()
+                if (!cur.remove(k)) cur.add(k)
+                val v = all.map { it.first }.filter { it in cur }.joinToString(",")
+                if (v.isEmpty()) { Toast.makeText(this, "Keep at least one item, or turn the bar off.", Toast.LENGTH_SHORT).show(); return@chips }
+                change { if (top) it.copy(topBar = v, topBarOn = true) else it.copy(bottomBar = v, bottomBarOn = true) }
+            })
+        }
+        barBlock(true); barBlock(false)
+        b.addView(ReaderUi.stepper(this, "Bar text size", { "${settings.statusSize}" }, { change { it.copy(statusSize = (it.statusSize - 1).coerceAtLeast(9)) } }, { change { it.copy(statusSize = (it.statusSize + 1).coerceAtMost(18)) } }).withTopMargin())
+
+        b.addView(ReaderUi.label(this, "Touch and keys"))
+        b.addView(ReaderUi.toggle(this, "Tap to turn pages", { settings.touchPaging }) { v -> change { it.copy(touchPaging = v) } })
+        b.addView(ReaderUi.choice(this, "Turn pages by tapping", listOf("lr" to "Left / right", "tb" to "Top / bottom", "all" to "Anywhere"), { settings.tapZones }) { v -> change { it.copy(tapZones = v) } })
+        b.addView(ReaderUi.toggle(this, "Pinch to resize text", { settings.pinchZoom }) { v -> change { it.copy(pinchZoom = v) } })
+        b.addView(ReaderUi.toggle(this, "Volume keys turn pages", { settings.volumeKeys }) { v -> change { it.copy(volumeKeys = v) } })
+        b.addView(ReaderUi.toggle(this, "Hold a page key to skip a chapter", { settings.longPressChapter }) { v -> change { it.copy(longPressChapter = v) } })
+        b.addView(ReaderUi.choice(this, "Holding a word", listOf("menu" to "Menu", "lookup" to "Look up", "highlight" to "Highlight"), { settings.holdAction }) { v -> change { it.copy(holdAction = v) } })
+        b.addView(ReaderUi.choice(this, "Full refresh", listOf("0" to "Never", "5" to "5 pages", "10" to "10", "20" to "20"), { settings.fullRefreshEvery.toString() }) { v -> change { it.copy(fullRefreshEvery = v.toInt()) } })
+        b.addView(ReaderUi.row(this,
+            ReaderUi.button(this, "Show tap guide") { closeAa(); showTour() },
+            ReaderUi.button(this, "Reader guide") { closeAa(); showGuide() }).withTopMargin())
+    }
+
+    // ------------------------------------------------------------------ first-run guide
+
+    private fun tourDone() = getSharedPreferences("pocket_reader", MODE_PRIVATE).getBoolean("tour_done", false)
+
+    private fun showTourIfFirstTime() { if (!tourDone()) main.postDelayed({ if (!isFinishing && doc != null) showTour() }, 400) }
+
+    private fun showTour() {
+        if (tour != null || doc == null) return
+        hideMenu(); closeAa(); closeSheet()
+        val webRect = android.graphics.Rect(web.left, web.top, web.right, web.bottom)
+        val topRect = if (topBarView.visibility == View.VISIBLE) android.graphics.Rect(0, topBarView.top, root.width, topBarView.bottom) else null
+        val botRect = if (bottomBarView.visibility == View.VISIBLE) android.graphics.Rect(0, bottomBarView.top, root.width, bottomBarView.bottom) else null
+        val v = ReaderTour(this, webRect, topRect, botRect, settings.tapZones, settings.touchPaging) {
+            tour?.let { root.removeView(it) }; tour = null
+            getSharedPreferences("pocket_reader", MODE_PRIVATE).edit().putBoolean("tour_done", true).apply()
+        }
+        tour = v
+        root.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    private fun showGuide() {
+        val s = ReaderUi.Sheet(this, "Reader guide") { closeSheet() }
+        for ((h, body) in ReaderTour.GUIDE) {
+            s.body.addView(ReaderUi.label(this, h))
+            s.body.addView(ReaderUi.text(this, body, 15f).apply { setLineSpacing(0f, 1.25f) })
+        }
+        s.body.addView(ReaderUi.button(this, "Show the tap guide") { closeSheet(); showTour() }.withTopMargin())
         showSheet(s)
     }
 }

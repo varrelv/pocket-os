@@ -1,4 +1,4 @@
-# Pocket OS Reader: feature matrix (0.7-pocket.18)
+# Pocket OS Reader: feature matrix (0.7-pocket.19)
 
 Baseline: CrossInk v2.0.0 (uxjulia/CrossInk), a firmware for the XTEINK X4 microcontroller reader.
 Pocket OS runs on the XTEINK S4 (Android 11), so features are mapped to what makes sense on Android.
@@ -58,8 +58,12 @@ Status key:
 | Feature | Status | Notes |
 |---|---|---|
 | Paged layout tuned for 480×800 | COMPLETE | CSS-column paging, no scroll animation. |
-| Tap zones, page keys, volume keys | COMPLETE | Hold page key = chapter jump. |
-| Status bars (top/bottom, configurable) | COMPLETE | Title, chapter, clock, battery, page, percent, time left. |
+| Tap zones, page keys, volume keys | COMPLETE | Top = menu, top-right = bookmark, bottom = Aa, left/right pages. Hold page key = chapter jump. Tap-to-turn can be switched off. |
+| Full-screen reading | COMPLETE | System status and navigation bars hidden. |
+| Pinch to resize text | COMPLETE | |
+| Kindle-style menu and Aa panel | COMPLETE | Icon toolbar, position slider, tabbed Aa panel with live page, quick styles. |
+| First-run guide + in-app guide | COMPLETE | |
+| Status bars (top/bottom, configurable) | COMPLETE | Tap to cycle, hold to customise or hide. Title, chapter, clock, battery, page, book page, percent, time left. |
 | Font size, family, weight, darkness | COMPLETE | |
 | Line height, margins, alignment, paragraph spacing, indents | COMPLETE | |
 | Word spacing −4..+4, letter spacing −5..+5 | COMPLETE | |

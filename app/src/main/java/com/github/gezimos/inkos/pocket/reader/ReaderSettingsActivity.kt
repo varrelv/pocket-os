@@ -56,6 +56,20 @@ class ReaderSettingsActivity : Activity() {
         b.addView(ReaderUi.listItem(this, "Dictionaries", "Offline StarDict dictionaries", onClick = { dictionaries() }))
         b.addView(ReaderUi.listItem(this, "Clippings", "All highlights and notes", onClick = { startActivity(android.content.Intent(this, ClippingsActivity::class.java)) }))
         b.addView(ReaderUi.listItem(this, "Statistics", "Tracking and export", onClick = { statistics() }))
+        b.addView(ReaderUi.listItem(this, "Reader guide", "How to turn pages, change text, highlight and sync", onClick = { guide() }))
+        show(s)
+    }
+
+    private fun guide() {
+        val s = ReaderUi.Sheet(this, "Reader guide") { home() }
+        for ((h, t) in ReaderTour.GUIDE) {
+            s.body.addView(ReaderUi.label(this, h))
+            s.body.addView(ReaderUi.text(this, t, 15f).apply { setLineSpacing(0f, 1.25f) })
+        }
+        s.body.addView(ReaderUi.button(this, "Show the tap guide in the next book") {
+            getSharedPreferences("pocket_reader", MODE_PRIVATE).edit().putBoolean("tour_done", false).apply()
+            android.widget.Toast.makeText(this, "The tap guide will appear when you next open a book.", android.widget.Toast.LENGTH_SHORT).show()
+        }.apply { layoutParams = android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = ReaderUi.dp(this@ReaderSettingsActivity, 12) } })
         show(s)
     }
 

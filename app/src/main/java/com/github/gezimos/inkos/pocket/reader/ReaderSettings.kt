@@ -32,10 +32,14 @@ data class ReaderSettings(
     val guideDots: Boolean = false,
     val ruled: String = "",                   // "" | light | medium | dark
     // global only
-    val topBar: String = "chapter,clock",     // items: title, chapter, clock, battery, none
-    val bottomBar: String = "page,percent,timeleft",
+    val topBar: String = "chapter,clock,battery", // items in display order: title, chapter, clock, battery, percent
+    val bottomBar: String = "page,percent",   // page, globalpage, percent, timeleft, bookleft, clock, battery
+    val topBarOn: Boolean = true,
+    val bottomBarOn: Boolean = true,
     val tapZones: String = "lr",              // lr: left third back / right two-thirds forward; tb: top back; all: any tap forward
     val volumeKeys: Boolean = true,
+    val touchPaging: Boolean = true,          // taps turn pages (off: only keys turn pages; menu zones still work)
+    val pinchZoom: Boolean = true,            // pinch the page to change the font size
     val longPressChapter: Boolean = true,     // hold a page key: next/previous chapter
     val fullRefreshEvery: Int = 0,            // 0 = never; flash a full refresh every N page turns
     val orientation: String = "portrait",     // portrait | landscape | reverse
@@ -50,6 +54,12 @@ data class ReaderSettings(
         put("guideDots", guideDots); put("ruled", ruled); put("lang", lang ?: JSONObject.NULL)
         put("userFonts", JSONArray().apply { userFonts.forEach { (n, u) -> put(JSONObject().put("name", n).put("url", u)) } })
     }.toString()
+
+    /** [g] with this object's always-global keys (display, bars, controls) copied in. */
+    fun globalsInto(g: ReaderSettings) = g.copy(theme = theme, topBar = topBar, bottomBar = bottomBar, topBarOn = topBarOn,
+        bottomBarOn = bottomBarOn, tapZones = tapZones, volumeKeys = volumeKeys, touchPaging = touchPaging, pinchZoom = pinchZoom,
+        longPressChapter = longPressChapter, fullRefreshEvery = fullRefreshEvery, orientation = orientation, holdAction = holdAction,
+        statusSize = statusSize)
 
     private fun familyCss() = when (fontFamily) {
         "book" -> "book"
@@ -86,7 +96,7 @@ data class ReaderSettings(
                 put("paraSpacing", s.paraSpacing); put("indent", s.indent); put("weight", s.weight); put("darkness", s.darkness)
                 put("theme", s.theme); put("publisher", s.publisher); put("hyphenate", s.hyphenate); put("images", s.images)
                 put("focus", s.focus); put("bionic", s.bionic); put("guideDots", s.guideDots); put("ruled", s.ruled)
-                put("topBar", s.topBar); put("bottomBar", s.bottomBar); put("tapZones", s.tapZones); put("volumeKeys", s.volumeKeys)
+                put("topBar", s.topBar); put("bottomBar", s.bottomBar); put("topBarOn", s.topBarOn); put("bottomBarOn", s.bottomBarOn); put("tapZones", s.tapZones); put("volumeKeys", s.volumeKeys); put("touchPaging", s.touchPaging); put("pinchZoom", s.pinchZoom)
                 put("longPressChapter", s.longPressChapter); put("fullRefreshEvery", s.fullRefreshEvery); put("orientation", s.orientation)
                 put("holdAction", s.holdAction); put("statusSize", s.statusSize)
             }
@@ -104,8 +114,11 @@ data class ReaderSettings(
             publisher = j.optBoolean("publisher", d.publisher), hyphenate = j.optBoolean("hyphenate", d.hyphenate),
             images = j.optString("images", d.images), focus = j.optBoolean("focus", d.focus), bionic = j.optDouble("bionic", d.bionic),
             guideDots = j.optBoolean("guideDots", d.guideDots), ruled = j.optString("ruled", d.ruled),
-            topBar = j.optString("topBar", d.topBar), bottomBar = j.optString("bottomBar", d.bottomBar),
+            topBar = j.optString("topBar", d.topBar).takeIf { it != "none" && it.isNotBlank() } ?: d.topBar,
+            bottomBar = j.optString("bottomBar", d.bottomBar).takeIf { it != "none" && it.isNotBlank() } ?: d.bottomBar,
+            topBarOn = j.optBoolean("topBarOn", j.optString("topBar") != "none"), bottomBarOn = j.optBoolean("bottomBarOn", j.optString("bottomBar") != "none"),
             tapZones = j.optString("tapZones", d.tapZones), volumeKeys = j.optBoolean("volumeKeys", d.volumeKeys),
+            touchPaging = j.optBoolean("touchPaging", d.touchPaging), pinchZoom = j.optBoolean("pinchZoom", d.pinchZoom),
             longPressChapter = j.optBoolean("longPressChapter", d.longPressChapter), fullRefreshEvery = j.optInt("fullRefreshEvery", d.fullRefreshEvery),
             orientation = j.optString("orientation", d.orientation), holdAction = j.optString("holdAction", d.holdAction),
             statusSize = j.optInt("statusSize", d.statusSize)

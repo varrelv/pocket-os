@@ -113,6 +113,59 @@ object ReaderUi {
         fun attach(parent: FrameLayout) = parent.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
+    fun icon(ctx: Context, name: String, color: Int = INK, sizeDp: Int = 24) = ReaderIcon(name, color, dp(ctx, sizeDp))
+
+    /** Icon with a small caption underneath: toolbar and tab buttons. */
+    fun iconButton(ctx: Context, iconName: String, caption: String?, selected: Boolean = false, onLong: (() -> Unit)? = null, onClick: () -> Unit): LinearLayout =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            minimumHeight = dp(ctx, 48); minimumWidth = dp(ctx, 48)
+            setPadding(dp(ctx, 4), dp(ctx, 6), dp(ctx, 4), dp(ctx, 6))
+            if (selected) background = outline(ctx, true)
+            val fg = if (selected) PAPER else INK
+            addView(android.widget.ImageView(ctx).apply { setImageDrawable(icon(ctx, iconName, fg)) }, LinearLayout.LayoutParams(dp(ctx, 24), dp(ctx, 24)))
+            if (caption != null) addView(text(ctx, caption, 11f, selected, fg).apply { gravity = Gravity.CENTER; setPadding(0, dp(ctx, 3), 0, 0); maxLines = 1 })
+            contentDescription = caption ?: iconName
+            isClickable = true
+            setOnClickListener { onClick() }
+            if (onLong != null) setOnLongClickListener { onLong(); true }
+        }
+
+    /** Segmented control whose options are icons with captions (Kindle-style "Aa" rows). */
+    fun iconChoice(ctx: Context, name: String, options: List<Triple<String, String, String>>, current: () -> String, onPick: (String) -> Unit): LinearLayout {
+        val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(ctx, 6), 0, dp(ctx, 4)) }
+        col.addView(text(ctx, name, 14f, color = MUTED))
+        val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; background = outline(ctx); setPadding(dp(ctx, 2), dp(ctx, 2), dp(ctx, 2), dp(ctx, 2)) }
+        fun build() {
+            r.removeAllViews()
+            for ((key, ic, cap) in options) r.addView(iconButton(ctx, ic, cap, key == current()) { onPick(key); build() },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        build()
+        col.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(ctx, 4) })
+        return col
+    }
+
+    /** A wrapping row of on/off chips. */
+    fun chips(ctx: Context, options: List<Pair<String, String>>, isOn: (String) -> Boolean, onToggle: (String) -> Unit): LinearLayout {
+        val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        fun build() {
+            col.removeAllViews()
+            options.chunked(3).forEach { part ->
+                val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+                part.forEachIndexed { i, (k, lbl) ->
+                    val on = isOn(k)
+                    r.addView(button(ctx, (if (on) "✓ " else "") + lbl, on) { onToggle(k); build() },
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = dp(ctx, 4); topMargin = dp(ctx, 4) })
+                }
+                repeat(3 - part.size) { r.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = dp(ctx, 4) }) }
+                col.addView(r)
+            }
+        }
+        build()
+        return col
+    }
+
     /** One tappable list line: main text and an optional second line. */
     fun listItem(ctx: Context, main: String, sub: String?, indent: Int = 0, bold: Boolean = false, onClick: () -> Unit, onLong: (() -> Unit)? = null): View =
         LinearLayout(ctx).apply {

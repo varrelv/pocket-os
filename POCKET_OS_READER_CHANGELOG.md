@@ -1,5 +1,23 @@
 # Pocket OS Reader: changelog
 
+## 0.7-pocket.19 (December 2026), reader UX
+
+### Added
+- Full-screen reading: Android's status and navigation bars are hidden in the reader.
+- Tap map: top edge = menu, top-right corner = bookmark, bottom edge = Aa, left third = back, rest = next.
+- Kindle-style menu: icon toolbar (Close, Contents, Search, Aa, Bookmark, More) and a bottom panel with a position slider and chapter jumps.
+- One **Aa** panel with icon tabs (Font, Layout, Aids, Display). The page stays visible above it, so changes show live. Quick styles: Compact, Standard, Large, Easy read.
+- Pinch to resize text.
+- Tap-to-turn on/off (keys only), from Aa › Display or Menu › More.
+- Status bars: tap to cycle what they show, hold to customise or hide; separate show/hide per bar.
+- First-run tap guide (3 steps) and an in-app Reader guide; also in Pocket Settings › Pocket Reader.
+- Line icons drawn in code (no icon assets to license).
+- `POCKET_OS_READER_USER_GUIDE.md`.
+
+### Changed
+- Default top bar now includes battery, since the system bar is hidden.
+- Centre tap turns the page instead of opening the menu.
+
 ## 0.7-pocket.18 (December 2026), first Pocket Reader build
 
 ### Added
