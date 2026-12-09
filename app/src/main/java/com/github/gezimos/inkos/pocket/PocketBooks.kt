@@ -19,6 +19,8 @@ object PocketBooks {
     private const val EPUB = "application/epub+zip"
 
     fun open(ctx: Context, book: LibraryBook) {
+        // Pocket Reader (the default unless another reader was chosen) opens the file directly.
+        if (ReaderApps.defaultPkg(ctx) == ReaderApps.POCKET_READER && ReaderApps.open(ctx, ReaderApps.POCKET_READER, book) == null) return
         val uri = try {
             val u = Uri.parse(book.uri)
             if (u.scheme == "file") FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", File(u.path!!)) else u
@@ -43,7 +45,7 @@ object PocketBooks {
             .setDataAndType(uri, EPUB)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         // The reader the user explicitly chose in Settings; if it is gone or refuses, fall back to Android's own choice.
-        ReaderApps.defaultPkg(ctx)?.let { pkg ->
+        ReaderApps.defaultPkg(ctx)?.takeIf { it != ReaderApps.POCKET_READER }?.let { pkg ->
             try { ctx.startActivity(Intent(intent).setPackage(pkg)); return } catch (_: Exception) {}
         }
         try {

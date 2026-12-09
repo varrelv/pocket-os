@@ -37,3 +37,12 @@
 
 # Pocket OS: Gson-persisted library index
 -keep class com.github.gezimos.inkos.pocket.data.** { *; }
+
+# Pocket Reader: the page engine calls these from JavaScript.
+-keepattributes JavascriptInterface
+-keepclassmembers class com.github.gezimos.inkos.pocket.reader.** {
+    @android.webkit.JavascriptInterface <methods>;
+}
+# KOReader backup manifests are stored as JSON (Gson): keep field names stable across builds.
+-keep class com.github.gezimos.inkos.pocket.koreader.KoBackup$Entry { *; }
+-keep class com.github.gezimos.inkos.pocket.koreader.KoBackup$Manifest { *; }

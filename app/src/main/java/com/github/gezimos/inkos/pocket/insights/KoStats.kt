@@ -63,14 +63,42 @@ object KoStats {
     fun load(ctx: Context): InsightsState {
         if (!PocketAccess.hasAllFiles(ctx)) return InsightsState.NoAccess("Allow file access so Pocket OS can read KOReader's reading statistics.")
         val src = findDatabase()
-            ?: return InsightsState.NotFound("KOReader's reading statistics were not found. In KOReader, open Tools › Reading statistics and make sure it is enabled, then read for a while.")
+        if (src == null) {
+            // Pocket Reader sessions that could not be written yet still count (KOReader statistics not created yet).
+            val pocket = pendingRows(ctx, emptyMap())
+            if (pocket.rows.isNotEmpty()) return InsightsState.Ready(build(emptyList(), pocket, emptyList(), "Pocket Reader (KOReader statistics not found)"))
+            return InsightsState.NotFound("KOReader's reading statistics were not found. In KOReader, open Tools › Reading statistics and make sure it is enabled, then read for a while.")
+        }
         return try {
             val copy = snapshot(ctx, src)
-            SQLiteDatabase.openDatabase(copy.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db -> InsightsState.Ready(read(db, src.absolutePath)) }
+            SQLiteDatabase.openDatabase(copy.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                // Snapshot first, then the outbox: a row written in between is missed once, never counted twice.
+                val ids = db.rawQuery("SELECT md5, id FROM book WHERE md5 IS NOT NULL", null).use { c ->
+                    val m = HashMap<String, Long>(); while (c.moveToNext()) m.putIfAbsent(c.getString(0), c.getLong(1)); m }
+                InsightsState.Ready(read(db, src.absolutePath, pendingRows(ctx, ids)))
+            }
         } catch (t: Throwable) {
             InsightsState.Error("Could not read KOReader statistics (${t.javaClass.simpleName}).")
         }
     }
+
+    /** One page view, from KOReader's page_stat_data or from Pocket Reader's not-yet-written outbox. */
+    private data class Row(val book: Long, val page: Long, val start: Long, val duration: Long)
+    private class Pending(val rows: List<Row>, val books: Map<Long, Pair<String, String?>>)
+
+    /**
+     * Pocket Reader page views not yet in KOReader's database (exported = 0). Books KOReader knows keep their KOReader id,
+     * others get a stable negative id so they never collide with KOReader rows.
+     */
+    private fun pendingRows(ctx: Context, ids: Map<String, Long>): Pending = try {
+        val rows = ArrayList<Row>(); val books = HashMap<Long, Pair<String, String?>>()
+        com.github.gezimos.inkos.pocket.reader.ReaderDb.get(ctx).pendingStats().forEach { r ->
+            val id = ids[r.md5] ?: -(r.md5.hashCode().toLong() and 0x7fffffffL) - 1
+            if (id < 0) books[id] = (r.title ?: "Untitled") to r.authors?.takeIf { it != "N/A" }?.replace('\n', ',')
+            rows += Row(id, r.page.toLong(), r.start, r.duration)
+        }
+        Pending(rows, books)
+    } catch (_: Throwable) { Pending(emptyList(), emptyMap()) }
 
     private fun snapshot(ctx: Context, src: File): File {
         val dir = File(ctx.cacheDir, "kostats").apply { mkdirs() }
@@ -84,7 +112,32 @@ object KoStats {
         return dst
     }
 
-    private fun read(db: SQLiteDatabase, source: String): InsightsData {
+    private fun read(db: SQLiteDatabase, source: String, pending: Pending): InsightsData {
+        val rows = ArrayList<Row>()
+        db.rawQuery("SELECT id_book, page, start_time, duration FROM page_stat_data ORDER BY start_time", null).use { c ->
+            while (c.moveToNext()) rows += Row(c.getLong(0), c.getLong(1), c.getLong(2), c.getLong(3))
+        }
+        val bookRows = ArrayList<BookStat>()
+        db.rawQuery(
+            """SELECT b.id, b.title, b.authors, b.pages, SUM(p.duration), COUNT(DISTINCT p.page), MAX(p.start_time + p.duration)
+               FROM book b JOIN page_stat_data p ON p.id_book = b.id GROUP BY b.id""", null
+        ).use { c ->
+            while (c.moveToNext()) {
+                bookRows += BookStat(
+                    id = c.getLong(0),
+                    title = c.getString(1)?.takeIf { it.isNotBlank() } ?: "Untitled",
+                    authors = c.getString(2)?.takeIf { it.isNotBlank() && it != "N/A" },
+                    totalPages = if (c.isNull(3)) null else c.getInt(3).takeIf { it > 0 },
+                    seconds = c.getLong(4),
+                    pagesRead = c.getInt(5),
+                    lastActivity = c.getLong(6)
+                )
+            }
+        }
+        return build(rows, pending, bookRows, source)
+    }
+
+    private fun build(koRows: List<Row>, pending: Pending, koBooks: List<BookStat>, source: String): InsightsData {
         val zone = ZoneId.systemDefault()
         fun day(ts: Long) = Instant.ofEpochSecond(ts).atZone(zone).toLocalDate()
 
@@ -96,9 +149,10 @@ object KoStats {
         val unique = HashSet<Long>()
         var total = 0L
         var lastEnd = Long.MIN_VALUE
-        db.rawQuery("SELECT id_book, page, start_time, duration FROM page_stat_data ORDER BY start_time", null).use { c ->
-            while (c.moveToNext()) {
-                val book = c.getLong(0); val page = c.getLong(1); val start = c.getLong(2); val dur = c.getLong(3).coerceAtLeast(0)
+        val all = if (pending.rows.isEmpty()) koRows else (koRows + pending.rows).sortedBy { it.start }
+        run {
+            for (r in all) {
+                val book = r.book; val page = r.page; val start = r.start; val dur = r.duration.coerceAtLeast(0)
                 val d = day(start)
                 secs[d] = (secs[d] ?: 0L) + dur
                 total += dur
@@ -126,24 +180,17 @@ object KoStats {
         var cursor = if (today in days) today else today.minusDays(1)
         while (days[cursor]?.let { it.seconds > 0 } == true) { current++; cursor = cursor.minusDays(1) }
 
-        val books = ArrayList<BookStat>()
-        db.rawQuery(
-            """SELECT b.id, b.title, b.authors, b.pages, SUM(p.duration), COUNT(DISTINCT p.page), MAX(p.start_time + p.duration)
-               FROM book b JOIN page_stat_data p ON p.id_book = b.id GROUP BY b.id""", null
-        ).use { c ->
-            while (c.moveToNext()) {
-                books += BookStat(
-                    id = c.getLong(0),
-                    title = c.getString(1)?.takeIf { it.isNotBlank() } ?: "Untitled",
-                    authors = c.getString(2)?.takeIf { it.isNotBlank() && it != "N/A" },
-                    totalPages = if (c.isNull(3)) null else c.getInt(3).takeIf { it > 0 },
-                    seconds = c.getLong(4),
-                    pagesRead = c.getInt(5),
-                    lastActivity = c.getLong(6)
-                )
-            }
+        // KOReader's per-book totals, plus Pocket Reader's pending page views.
+        val books = LinkedHashMap<Long, BookStat>()
+        koBooks.forEach { books[it.id] = it }
+        pending.rows.groupBy { it.book }.forEach { (id, rs) ->
+            val secs = rs.sumOf { it.duration.coerceAtLeast(0) }; val last = rs.maxOf { it.start + it.duration }
+            val cur = books[id]
+            books[id] = if (cur != null) cur.copy(seconds = cur.seconds + secs, lastActivity = maxOf(cur.lastActivity, last),
+                pagesRead = cur.pagesRead + rs.map { it.page }.distinct().size)
+            else BookStat(id, pending.books[id]?.first ?: "Untitled", pending.books[id]?.second, secs, rs.map { it.page }.distinct().size, null, last)
         }
-        return InsightsData(source, days, total, unique.size, current, longest, books,
+        return InsightsData(source, days, total, unique.size, current, longest, books.values.toList(),
             booksByDay.mapValues { it.value.toList() }, System.currentTimeMillis())
     }
 

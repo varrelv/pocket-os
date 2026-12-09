@@ -642,6 +642,9 @@ private fun CategoryList(ink: Color, resumeTick: Int, openSection: (Int) -> Unit
             open(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")), Intent(Settings.ACTION_APPLICATION_SETTINGS))
         },
         Entry("Default reader", Icons.Outlined.MenuBook, readerName) { openSub("reader") },
+        Entry("Pocket Reader & KOReader sync", Icons.Outlined.LocalLibrary) {
+            ctx.startActivity(Intent(ctx, com.github.gezimos.inkos.pocket.reader.ReaderSettingsActivity::class.java))
+        },
         Entry("Manage installed apps", Icons.Outlined.Widgets) {
             open(ctx, Intent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS), Intent(Settings.ACTION_APPLICATION_SETTINGS))
         }
@@ -723,6 +726,7 @@ private fun DefaultReaderPanel(ink: Color, resumeTick: Int) {
     if (readers.isEmpty()) Note("No reading apps were found on this device.", ink)
     readers.forEach { r ->
         val kind = when (r.kind) {
+            com.github.gezimos.inkos.pocket.ReaderApps.Kind.POCKET -> "Built into Pocket OS, syncs with KOReader"
             com.github.gezimos.inkos.pocket.ReaderApps.Kind.NATIVE -> "Native XTEINK reader"
             com.github.gezimos.inkos.pocket.ReaderApps.Kind.KOREADER -> "KOReader"
             else -> "Compatible app"

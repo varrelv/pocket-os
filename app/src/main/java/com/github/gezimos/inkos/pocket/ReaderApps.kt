@@ -16,7 +16,10 @@ import java.io.File
  * files are listed only when actually installed. Trying a reader never changes the default; only [setDefault] does.
  */
 object ReaderApps {
-    enum class Kind { NATIVE, KOREADER, OTHER }
+    enum class Kind { POCKET, NATIVE, KOREADER, OTHER }
+
+    /** Pocket OS's own reader (not a separate package). */
+    const val POCKET_READER = "pocket.reader"
 
     data class Reader(val label: String, val pkg: String, val launch: ComponentName?, val kind: Kind)
 
@@ -36,6 +39,7 @@ object ReaderApps {
     fun installed(ctx: Context): List<Reader> {
         val pm = ctx.packageManager
         val out = LinkedHashMap<String, Reader>()
+        out[POCKET_READER] = Reader("Pocket Reader", POCKET_READER, null, Kind.POCKET)
         val launchers = PocketDock.launchableApps(ctx)
         fun kindOf(pkg: String, label: String) = when {
             isKoReader(pkg) || label.contains("koreader", true) -> Kind.KOREADER
@@ -61,7 +65,8 @@ object ReaderApps {
         return out.values.sortedWith(compareBy({ it.kind.ordinal }, { it.label.lowercase() }))
     }
 
-    fun defaultPkg(ctx: Context): String? = PocketPrefs.str(ctx, KEY_PKG, "").ifBlank { null }
+    /** The chosen reader; Pocket Reader when nothing was ever chosen. */
+    fun defaultPkg(ctx: Context): String? = PocketPrefs.str(ctx, KEY_PKG, "").ifBlank { POCKET_READER }
 
     /** The chosen default if it is still installed. */
     fun default(ctx: Context): Reader? = defaultPkg(ctx)?.let { p -> installed(ctx).firstOrNull { it.pkg == p } }
@@ -69,7 +74,7 @@ object ReaderApps {
     /** Explicit choice only. Also points the Reader shortcut at the same app. */
     fun setDefault(ctx: Context, r: Reader) {
         PocketPrefs.put(ctx, KEY_PKG, r.pkg)
-        PocketDock.assign(ctx, PocketDock.Slot.READER, r.launch)
+        if (r.kind != Kind.POCKET) PocketDock.assign(ctx, PocketDock.Slot.READER, r.launch)
     }
 
     fun uriFor(ctx: Context, book: LibraryBook): Uri? = try {
@@ -87,6 +92,12 @@ object ReaderApps {
 
     /** Opens [book] in [pkg] only. Returns a user-facing problem, or null when the reader was launched. */
     fun open(ctx: Context, pkg: String, book: LibraryBook): String? {
+        if (pkg == POCKET_READER) {
+            val u = Uri.parse(book.uri)
+            if (u.scheme != "file" || u.path == null) return "Pocket Reader opens books found with All files access. Allow file access in My Library."
+            com.github.gezimos.inkos.pocket.reader.ReaderActivity.start(ctx, u.path!!)
+            return null
+        }
         val uri = uriFor(ctx, book) ?: return "That book can't be shared with another app."
         val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeOf(book)).setPackage(pkg)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)

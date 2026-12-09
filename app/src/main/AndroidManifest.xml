@@ -104,6 +104,24 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:theme="@style/AppTheme" />
+        <!-- Pocket Reader: built-in EPUB/TXT reader that syncs with KOReader's own files -->
+        <activity
+            android:name="com.github.gezimos.inkos.pocket.reader.ReaderActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:excludeFromRecents="false"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
+        <activity
+            android:name="com.github.gezimos.inkos.pocket.reader.ClippingsActivity"
+            android:configChanges="uiMode"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
+        <activity
+            android:name="com.github.gezimos.inkos.pocket.reader.ReaderSettingsActivity"
+            android:configChanges="uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
         <activity
             android:name="com.github.gezimos.inkos.pocket.insights.PocketInsightsActivity"
             android:configChanges="uiMode"

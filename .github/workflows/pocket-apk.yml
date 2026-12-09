@@ -8,7 +8,8 @@ name: Pocket OS APK
 
 on:
   push:
-    branches: [main]
+    # main publishes a pre-release; claude/** branches only build and upload the APK as a workflow artifact.
+    branches: [main, 'claude/**']
     paths:
       # Android application source, resources, manifests and module build configuration.
       - 'app/**'
@@ -104,6 +105,7 @@ jobs:
           path: out/*
 
       - name: Publish pre-release
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: pocket-build-${{ github.run_number }}

@@ -150,6 +150,8 @@ object PocketStore {
                         scanLibrary(app, files, booksTrees)
                     }
                     publishRecent()
+                    // Pocket Reader → KOReader: write anything still queued (positions, statistics, KOSync).
+                    try { com.github.gezimos.inkos.pocket.koreader.KoreaderSync.syncIfDue(app) } catch (_: Throwable) {}
                     try { com.github.gezimos.inkos.pocket.wallpaper.PocketWallpaper.sync(app) } catch (_: Throwable) {}
                     try { com.github.gezimos.inkos.pocket.wallpaper.PocketWatch.ensure(app, _status.value.historyFile) } catch (_: Throwable) {}
                 } catch (t: Throwable) {
