@@ -392,6 +392,7 @@ private fun SectionBody(section: Int, ink: Color, paper: Color, resumeTick: Int,
         "Device & Connectivity" -> {
             Brightness(ink, resumeTick)
             ValueRow("Wi-Fi", "›", ink) { open(ctx, if (Build.VERSION.SDK_INT >= 29) Intent(Settings.Panel.ACTION_WIFI) else Intent(Settings.ACTION_WIFI_SETTINGS), Intent(Settings.ACTION_WIFI_SETTINGS)) }
+            ValueRow("Network sign-in", "›", ink, "Captive portal login with an embedded browser") { com.github.gezimos.inkos.pocket.connectivity.PocketConnectivityActivity.start(ctx) }
             ValueRow("Bluetooth", "›", ink) { open(ctx, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
             val battery = remember(resumeTick) { batteryText(ctx) }
             ValueRow("Battery", battery, ink) { open(ctx, Intent(Intent.ACTION_POWER_USAGE_SUMMARY), Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) }
