@@ -93,7 +93,6 @@ private fun networkSnapshot(context: Context): NetworkSnapshot {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     val network = cm.activeNetwork
     val caps = network?.let { cm.getNetworkCapabilities(it) }
-    val props = network?.let { cm.getLinkProperties(it) }
     return NetworkSnapshot(
         connected = network != null,
         internet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
@@ -105,10 +104,9 @@ private fun networkSnapshot(context: Context): NetworkSnapshot {
             caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "Ethernet"
             else -> "Unknown"
         },
-        portalUrl = if (Build.VERSION.SDK_INT >= 30) {
-            runCatching { cm.getNetworkCapabilities(network)?.captivePortalApiUrl?.toString() }.getOrNull()
-                ?: runCatching { props?.captivePortalApiUrl?.toString() }.getOrNull()
-        } else null
+        // Captive-portal API URLs are hidden behind Android system permissions on standard apps.
+        // The embedded browser therefore starts with an HTTP redirect-friendly fallback URL.
+        portalUrl = null
     )
 }
 
