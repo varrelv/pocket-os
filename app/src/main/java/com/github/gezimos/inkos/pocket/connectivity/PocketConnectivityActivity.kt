@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.os.Build
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -122,12 +121,14 @@ private fun ConnectivityScreen(ink: Color, paper: Color, resumeTick: Int, onClos
     var showBrowser by remember { mutableStateOf(false) }
     var pageTitle by remember { mutableStateOf("No page loaded") }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var requestedUrl by remember { mutableStateOf<String?>(null) }
     var browserError by remember { mutableStateOf<String?>(null) }
 
     fun loadLoginPage() {
         showBrowser = true
         browserError = null
-        webView?.loadUrl(normalizeHttpUrl(url))
+        requestedUrl = normalizeHttpUrl(url)
+        webView?.let { view -> view.loadUrl(requestedUrl!!); view.tag = requestedUrl }
     }
 
     Column(Modifier.fillMaxSize().background(paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -154,7 +155,7 @@ private fun ConnectivityScreen(ink: Color, paper: Color, resumeTick: Int, onClos
                 color = ink, fontSize = type.label, modifier = Modifier.padding(top = 5.dp, bottom = 10.dp)
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PocketButton("Android sign-in", ink) { launchSystemPortal(ctx, snapshot) { loadLoginPage() } }
+                PocketButton("Android sign-in", ink) { launchSystemPortal(ctx) { loadLoginPage() } }
                 PocketButton("Open login page", ink) { loadLoginPage() }
             }
             OutlinedTextField(
@@ -165,7 +166,7 @@ private fun ConnectivityScreen(ink: Color, paper: Color, resumeTick: Int, onClos
                 singleLine = true
             )
             Text(
-                "The suggested address is a fallback. If the network provides a portal address, it is used automatically.",
+                "Most captive portals redirect this address to their sign-in page. If yours does not, enter the URL supplied by the network administrator.",
                 color = PocketTokens.secondary(ink), fontSize = type.caption, modifier = Modifier.padding(top = 4.dp)
             )
             PocketButton("Load address", ink) { loadLoginPage() }
@@ -180,6 +181,7 @@ private fun ConnectivityScreen(ink: Color, paper: Color, resumeTick: Int, onClos
                     factory = { viewContext ->
                         WebView(viewContext).apply {
                             webView = this
+                            requestedUrl?.let { loadUrl(it); tag = it }
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.loadsImagesAutomatically = true
@@ -205,7 +207,11 @@ private fun ConnectivityScreen(ink: Color, paper: Color, resumeTick: Int, onClos
                             }
                         }
                     },
-                    update = { webView = it }
+                    update = { view ->
+                        webView = view
+                        val target = requestedUrl
+                        if (target != null && view.tag != target) { view.loadUrl(target); view.tag = target }
+                    }
                 )
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PocketButton("Back", ink) { webView?.goBack() }
@@ -242,7 +248,7 @@ private fun normalizeHttpUrl(input: String): String {
     return if (uri?.scheme in listOf("http", "https") && !uri.host.isNullOrBlank()) withScheme else "http://neverssl.com"
 }
 
-private fun launchSystemPortal(context: Context, snapshot: NetworkSnapshot, fallback: () -> Unit) {
+private fun launchSystemPortal(context: Context, fallback: () -> Unit) {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     val network: Network? = cm.activeNetwork
     val intent = Intent("android.net.conn.CAPTIVE_PORTAL_SIGN_IN").apply {
